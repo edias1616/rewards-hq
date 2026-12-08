@@ -1671,6 +1671,7 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
   let state = null;
   let listeners = [];
   let loadedFromSeed = false;
+  let pendingEncryptedVault = null;
 
   function createEmptyState() {
     return {
@@ -1810,8 +1811,15 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
       loaded = await idbRead();
     }
 
-    // If still empty, check for optional local-only private-seed.json (never committed to public git!)
-    if (!loaded) {
+    const isObjEmpty = (o) => !o || (
+      (!o.cards || o.cards.length === 0) &&
+      (!o.perks || o.perks.length === 0) &&
+      (!o.bankBonuses || o.bankBonuses.length === 0) &&
+      (!o.pointsLedger || o.pointsLedger.length === 0)
+    );
+
+    // If still empty (including previously saved empty shell), check for optional local-only private-seed.json
+    if (isObjEmpty(loaded)) {
       try {
         const res = await fetch('./private-seed.json', { cache: 'no-store' });
         if (res.ok) {
@@ -1819,7 +1827,22 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
           loadedFromSeed = true;
         }
       } catch (_) {
-        // Deployed publicly without private-seed.json -> starts cleanly ready for backup JSON import
+        // Deployed publicly without private-seed.json
+      }
+    }
+
+    // Check for optional AES-256-GCM encrypted vault (./vault.enc.json) for zero-upload iPhone unlock
+    if (isObjEmpty(loaded)) {
+      try {
+        const vRes = await fetch('./vault.enc.json', { cache: 'no-store' });
+        if (vRes.ok) {
+          const vObj = await vRes.json();
+          if (vObj && vObj.rewardsHqEncrypted && vObj.ciphertext) {
+            pendingEncryptedVault = vObj;
+          }
+        }
+      } catch (_) {
+        // No encrypted vault hosted
       }
     }
 
@@ -2228,14 +2251,27 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
     }, null, 2);
   }
 
+  function hasEncryptedVault() {
+    return !!pendingEncryptedVault;
+  }
+
+  async function unlockEncryptedVault(passphrase) {
+    if (!pendingEncryptedVault) throw new Error('No encrypted vault found.');
+    const plain = await decryptBackup(pendingEncryptedVault, passphrase);
+    pendingEncryptedVault = null;
+    replaceAllState(plain, 'Unlocked AES-256 encrypted Rewards HQ vault');
+    return true;
+  }
+
   async function decryptBackup(parsed, passphrase) {
     if (!parsed || !parsed.rewardsHqEncrypted) return parsed;
-    if (!window.crypto || !window.crypto.subtle) throw new Error('Web Crypto unavailable for encrypted backup.');
+    if (!window.crypto || !window.crypto.subtle) throw new Error('Web Crypto unavailable (HTTPS required for vault unlock).');
     const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
     const enc = new TextEncoder();
+    const iters = Number(parsed.iterations || 120000);
     const baseKey = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
     const key = await crypto.subtle.deriveKey(
-      { name: 'PBKDF2', salt: fromB64(parsed.salt), iterations: 120000, hash: 'SHA-256' },
+      { name: 'PBKDF2', salt: fromB64(parsed.salt), iterations: iters, hash: 'SHA-256' },
       baseKey,
       { name: 'AES-GCM', length: 256 },
       false,
@@ -2339,6 +2375,8 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
     revertBenefitChange,
     exportEncryptedBackup,
     decryptBackup,
+    hasEncryptedVault,
+    unlockEncryptedVault,
     hasPasscode,
     setPasscode,
     verifyPasscode,
@@ -5008,28 +5046,60 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
   function render(container) {
     const st = RHQ.store.getState();
 
-    // Clean onboarding when deployed publicly without private-seed.json
+    // Clean onboarding when deployed publicly without local data
     if (RHQ.store.isEmptyDataset()) {
+      const hasVault = RHQ.store.hasEncryptedVault();
       container.innerHTML = `
         <div class="card onboarding-card">
           <div class="row" style="margin-bottom:10px;">
-            <img src="./assets/icon.svg" width="38" height="38" alt="" class="brand-icon" />
+            <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYmciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzE2MjAyQyIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiMwQjBGMTQiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImdvbGQiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iI0YwQ0I3QSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiNCOThBMzIiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiByeD0iMTEyIiBmaWxsPSJ1cmwoI2JnKSIvPgogIDxyZWN0IHg9IjI0IiB5PSIyNCIgd2lkdGg9IjQ2NCIgaGVpZ2h0PSI0NjQiIHJ4PSI5MiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJyZ2JhKDIxMiwxNjgsODMsMC4yOCkiIHN0cm9rZS13aWR0aD0iNiIvPgogIDxyZWN0IHg9Ijk2IiB5PSIxNDgiIHdpZHRoPSIzMjAiIGhlaWdodD0iMjE2IiByeD0iMjgiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNnb2xkKSIgc3Ryb2tlLXdpZHRoPSIxOCIvPgogIDxyZWN0IHg9Ijk2IiB5PSIyMDYiIHdpZHRoPSIzMjAiIGhlaWdodD0iMjYiIGZpbGw9InVybCgjZ29sZCkiIG9wYWNpdHk9IjAuMjgiLz4KICA8cmVjdCB4PSIxMzYiIHk9IjI2OCIgd2lkdGg9Ijc2IiBoZWlnaHQ9IjU0IiByeD0iMTAiIGZpbGw9InVybCgjZ29sZCkiLz4KICA8cGF0aCBkPSJNMjU2IDI5NiBMMzAwIDI5NiBNMjU2IDMyMCBMMzU2IDMyMCIgc3Ryb2tlPSIjRjFGNUY5IiBzdHJva2Utd2lkdGg9IjE0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuODgiLz4KICA8Y2lyY2xlIGN4PSIzNzIiIGN5PSIxNDgiIHI9IjM2IiBmaWxsPSIjMTBCOTgxIiBzdHJva2U9IiMwQjBGMTQiIHN0cm9rZS13aWR0aD0iMTAiLz4KICA8cGF0aCBkPSJNMzU2IDE0OCBMMzY3IDE1OSBMMzg5IDEzNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjEwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KPC9zdmc+Cg==" width="38" height="38" alt="" class="brand-icon" />
             <div>
-              <h1 style="margin:0;font-size:21px;">Welcome to Rewards HQ</h1>
+              <h1 style="margin:0;font-size:21px;">${hasVault ? 'Unlock Rewards HQ' : 'Welcome to Rewards HQ'}</h1>
               <div class="muted" style="font-size:12.5px;">Private US &amp; UK Financial Rewards Operating System</div>
             </div>
           </div>
-          <p class="muted">No personal financial data is embedded in the deployed source files. Import your private backup JSON (or pull from your private GitHub Gist) to load your portfolio securely onto this device.</p>
-          <div class="row-wrap" style="margin-top:16px;">
-            <label class="btn btn-gold" style="cursor:pointer;">
+          ${hasVault ? `
+            <p class="muted" style="margin-bottom:14px;">Your portfolio is ready in an AES-256 encrypted vault. Enter your private passphrase once to unlock and save everything to this device (no file upload needed).</p>
+            <form id="onb-vault-form" class="stack-sm" autocomplete="off" style="margin-bottom:16px;">
+              <input type="password" id="onb-vault-pass" placeholder="Enter your Rewards HQ vault passphrase" required />
+              <div id="onb-vault-err" class="form-error hidden"></div>
+              <button type="submit" class="btn btn-gold btn-block" id="onb-vault-btn">Unlock My Portfolio</button>
+            </form>
+            <div class="faint" style="font-size:11.5px;margin-bottom:10px;">Or load manually:</div>
+          ` : `
+            <p class="muted">No personal financial data is embedded in the deployed source files. Import your private backup JSON (or pull from your private GitHub Gist) to load your portfolio securely onto this device.</p>
+          `}
+          <div class="row-wrap" style="margin-top:${hasVault ? '6px' : '16px'};">
+            <label class="btn ${hasVault ? 'btn-sm btn-subtle' : 'btn-gold'}" style="cursor:pointer;">
               Import Backup JSON
               <input type="file" id="onb-import-file" accept=".json" class="hidden" />
             </label>
-            <button class="btn" id="onb-open-settings">Configure Private Sync</button>
-            <button class="btn btn-subtle" id="onb-add-card">Start Fresh (+ Add Card)</button>
+            <button class="btn ${hasVault ? 'btn-sm btn-subtle' : ''}" id="onb-open-settings">Configure Private Sync</button>
+            <button class="btn ${hasVault ? 'btn-sm' : ''} btn-subtle" id="onb-add-card">Start Fresh (+ Add Card)</button>
           </div>
         </div>
       `;
+      if (hasVault) {
+        const vForm = container.querySelector('#onb-vault-form');
+        const vInp = container.querySelector('#onb-vault-pass');
+        const vErr = container.querySelector('#onb-vault-err');
+        const vBtn = container.querySelector('#onb-vault-btn');
+        vForm.onsubmit = async (e) => {
+          e.preventDefault();
+          vErr.classList.add('hidden');
+          vBtn.disabled = true;
+          vBtn.textContent = 'Decrypting…';
+          try {
+            await RHQ.store.unlockEncryptedVault(vInp.value.trim());
+            U().toast('Portfolio unlocked and saved on this device!');
+          } catch (_) {
+            vErr.textContent = 'Incorrect passphrase. Please try again.';
+            vErr.classList.remove('hidden');
+            vBtn.disabled = false;
+            vBtn.textContent = 'Unlock My Portfolio';
+          }
+        };
+      }
       container.querySelector('#onb-import-file').onchange = (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
