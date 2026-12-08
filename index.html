@@ -1002,6 +1002,8 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
   border-radius: 13px;
   font-size: 13px;
   line-height: 1.45;
+}
+.chat-bubble-text {
   white-space: pre-wrap;
 }
 
@@ -1122,6 +1124,72 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
 }
 .ac-item:last-child { border-bottom: 0; }
 .ac-item:hover { background: var(--bg-hover); }
+
+/* Calm Simplified Summary Strip & Tappable Rows */
+.hero-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.hero-stat {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 11px 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.hero-stat:hover { border-color: var(--border-strong); }
+.hero-stat-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.hero-stat-val {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.status-pill-btn {
+  flex: 1 1 150px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.status-pill-btn:hover { background: var(--bg-hover); }
+
+.tap-row {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: background 0.12s ease;
+  padding: 10px 6px;
+  margin: 0 -6px;
+}
+.tap-row:hover { background: var(--bg-subtle); }
 
 /* Empty Onboarding Banner */
 .onboarding-card {
@@ -3733,17 +3801,20 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
   'use strict';
 
   const U = () => RHQ.utils;
+
   let messages = [
     {
       role: 'assistant',
-      text: 'Hi! I’m your Rewards HQ Trip & Portfolio Assistant.\n\nTry:\n• "Add trip Tokyo ANA Business 110k Amex MR $120 taxes $6500 cash May 2027"\n• "Update Tokyo trip points 105000 cash 7000"\n• "What credits did I use for Japan?"\n• "What is my 5/24 status?"\n• "What credits are unused right now?"',
-      meta: 'Built-in Local Engine ($0 · works offline)'
+      text: 'Hey! Ask me anything about your cards, perks, 5/24 timing, bank bonuses, or travel plans — or tell me naturally when you use a credit or book a trip (like "I just used my DoorDash credit" or "I booked Tokyo business class for 110k Amex points").',
+      meta: 'Ready'
     }
   ];
-  let pendingConfirm = null;
+  let isThinking = false;
+  let showKeySetup = false;
+  let convMemory = { lastTripId: null, lastTopic: null, pendingDestination: null };
 
   function parsePtsToken(str) {
-    const m = str.match(/(\d+(?:,\d{3})*(?:\.\d+)?)\s*(k|m)?\s*(?:pts|points|miles|avios)?/i);
+    const m = String(str || '').match(/(\d+(?:,\d{3})*(?:\.\d+)?)\s*(k|m)?/i);
     if (!m) return 0;
     let n = parseFloat(m[1].replace(/,/g, ''));
     const suffix = (m[2] || '').toLowerCase();
@@ -3777,125 +3848,290 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
 
   function extractTripFields(text) {
     const out = {};
-    // Points: prefer explicit "points 105000" first, then "110k pts/Amex"
     const ptsMatch = text.match(/(?:points|miles|pts)[:\s]+(\d+(?:,\d{3})*(?:\.\d+)?\s*[km]?)/i) ||
                      text.match(/(\d+(?:,\d{3})*(?:\.\d+)?\s*[km]?)\s*(?:pts|points|miles|avios|ur|mr|amex|chase|marriott|hilton|ihg|aeroplan|flying blue|ana)\b/i) ||
                      text.match(/\b(\d+(?:\.\d+)?k)\b/i);
     if (ptsMatch) out.pointsSpent = parsePtsToken(ptsMatch[1]);
 
-    // Taxes / fees: match "$120 taxes" OR "taxes: $120" (never steal "$6500 cash" that follows the word taxes!)
     const taxMatch = text.match(/\$(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:in\s*)?(?:taxes|fees|tax)\b/i) ||
-                     text.match(/(?:taxes|fees|tax)[:\s]+\$?(\d+(?:,\d{3})*(?:\.\d+)?)(?!\s*(?:cash|retail|value|worth|pts|points|miles))/i);
+                     text.match(/(?:taxes|fees|tax)(?:\s+to)?[:\s]+\$?(\d+(?:,\d{3})*(?:\.\d+)?)(?!\s*(?:cash|retail|value|worth|pts|points|miles))/i);
     if (taxMatch) out.taxesFees = parseFloat(taxMatch[1].replace(/,/g, ''));
 
-    // Cash value: match "$6500 cash" OR "cash: $6500" (never steal "$120 taxes" that follows the word cash!)
-    const cashMatch = text.match(/\$(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:cash|retail|value|worth)\b/i) ||
-                      text.match(/(?:cash|retail|value|worth)[:\s]+\$?(\d+(?:,\d{3})*(?:\.\d+)?)(?!\s*(?:taxes|fees|tax|pts|points|miles))/i);
+    const cashMatch = text.match(/\$(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:cash|retail|value|worth|ticket|fare)\b/i) ||
+                      text.match(/(?:cash\s+value|retail\s+value|cash|retail|value|worth|price|cost)(?:\s+to)?[:\s]+\$?(\d+(?:,\d{3})*(?:\.\d+)?)(?!\s*(?:taxes|fees|tax|pts|points|miles))/i);
     if (cashMatch) out.cashValue = parseFloat(cashMatch[1].replace(/,/g, ''));
 
-    // Date (Month Year or YYYY-MM or YYYY)
     const monthNames = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
-    const dateMatch = text.match(new RegExp(`\\b(${monthNames}\\s+20\\d{2}|20\\d{2}-\\d{2}(?:-\\d{2})?)\\b`, 'i'));
+    const dateMatch = text.match(new RegExp(`\\b(${monthNames}\\s+20\\d{2}|20\\d{2}-\\d{2}(?:-\\d{2})?|spring\\s+20\\d{2}|summer\\s+20\\d{2}|fall\\s+20\\d{2}|winter\\s+20\\d{2})\\b`, 'i'));
     if (dateMatch) out.date = dateMatch[1];
 
-    // Program
     const prog = detectProgram(text);
     if (prog !== 'Unspecified') out.program = prog;
 
-    // Cabin / type
     if (/first class|\bfirst\b/i.test(text)) { out.cabinOrRoom = 'First Class'; out.type = 'Flight'; }
     else if (/business|polaris|mint|upper class|qsuite/i.test(text)) { out.cabinOrRoom = 'Business Class'; out.type = 'Flight'; }
     else if (/hotel|resort|suite|night|airbnb/i.test(text)) { out.type = 'Hotel'; }
-    else if (/flight|airlines|airways/i.test(text)) { out.type = 'Flight'; }
+    else if (/flight|airlines|airways|fly/i.test(text)) { out.type = 'Flight'; }
 
-    // Travelers
     const st = RHQ.store.getState();
     const p1 = st.settings.p1Name || 'P1';
     const p2 = st.settings.p2Name || 'P2';
-    const hasP1 = new RegExp(p1, 'i').test(text);
-    const hasP2 = new RegExp(p2, 'i').test(text);
+    const hasP1 = new RegExp(`\\b${p1}\\b`, 'i').test(text) || /\bme\b|\bi\b/i.test(text);
+    const hasP2 = new RegExp(`\\b${p2}\\b`, 'i').test(text) || /\bwe\b|\bboth\b|\bus\b/i.test(text);
     if (hasP1 && hasP2) out.travelers = `${p1} & ${p2}`;
-    else if (hasP1) out.travelers = p1;
     else if (hasP2) out.travelers = p2;
+    else if (hasP1) out.travelers = p1;
 
     return out;
   }
 
   function findMatchingTrip(redemptions, query) {
     const ql = query.toLowerCase();
-    // 1. Exact substring of full trip name in query
     let hit = redemptions.find((r) =>
       ql.includes(r.tripName.toLowerCase()) || (r.destination && ql.includes(r.destination.toLowerCase()))
     );
     if (hit) return hit;
-    // 2. Match query target words (e.g. "update tokyo points 105000" -> "tokyo") against tripName
-    const cleaned = ql.replace(/^(update|edit|change|modify|set|delete|remove)\s+(trip\s+)?/i, '')
-      .replace(/(?:points|miles|pts|cash|retail|value|taxes|fees|tax|notes?)[:\s].*$/i, '').trim();
-    const tokens = cleaned.split(/\s+/).filter((w) => w.length >= 3);
+    const cleaned = ql.replace(/^(please\s+)?(update|edit|change|modify|set|delete|remove)\s+(the\s+)?(trip\s+)?/i, '')
+      .replace(/(?:points|miles|pts|cash|retail|value|taxes|fees|tax|notes?|to)[:\s].*$/i, '').trim();
+    const tokens = cleaned.split(/\s+/).filter((w) => w.length >= 3 && !['trip', 'that', 'this', 'previous', 'last', 'actually'].includes(w));
     if (tokens.length > 0) {
       hit = redemptions.find((r) => {
         const hay = `${r.tripName} ${r.destination}`.toLowerCase();
         return tokens.some((tok) => hay.includes(tok));
       });
     }
+    if (!hit && convMemory.lastTripId && /\b(it|that|this|the trip|actually|change|update|set)\b/i.test(ql)) {
+      hit = redemptions.find((r) => r.id === convMemory.lastTripId) || null;
+    }
     return hit || null;
   }
 
+  // Execute structured action returned by Gemini (or confirmed by user)
+  function executeStructuredAction(cmd) {
+    const st = RHQ.store.getState();
+    if (!cmd || !cmd.type) return null;
+
+    if (cmd.type === 'add_trip' && cmd.trip) {
+      return {
+        label: `Save Trip "${cmd.trip.tripName}"`,
+        fn: () => {
+          const rec = Object.assign({
+            id: U().uid('rd'), tripName: 'New Trip', destination: '', date: '', travelers: `${st.settings.p1Name} & ${st.settings.p2Name}`,
+            type: 'Trip', program: 'Unspecified', pointsSpent: 0, taxesFees: 0, cashValue: 0,
+            cabinOrRoom: '', status: 'planned', linkedCreditIds: [], notes: ''
+          }, cmd.trip);
+          RHQ.store.commit((s) => { s.redemptions.unshift(rec); }, {
+            type: 'ai_add_trip', title: `AI added trip: ${rec.tripName}`, details: `${U().fmtNum(rec.pointsSpent)} pts`
+          });
+          convMemory.lastTripId = rec.id;
+          U().toast(`Saved trip "${rec.tripName}"`);
+        }
+      };
+    }
+
+    if (cmd.type === 'update_trip' && (cmd.id || cmd.tripName) && cmd.fields) {
+      const target = st.redemptions.find((x) => x.id === cmd.id) ||
+        st.redemptions.find((x) => cmd.tripName && x.tripName.toLowerCase().includes(cmd.tripName.toLowerCase()));
+      if (!target) return null;
+      return {
+        label: `Apply Update to "${target.tripName}"`,
+        fn: () => {
+          RHQ.store.commit((s) => {
+            const r = s.redemptions.find((x) => x.id === target.id);
+            if (r) Object.assign(r, cmd.fields);
+          }, { type: 'ai_edit_trip', title: `AI updated trip: ${target.tripName}`, details: Object.keys(cmd.fields).join(', ') });
+          convMemory.lastTripId = target.id;
+          U().toast(`Updated "${target.tripName}"`);
+        }
+      };
+    }
+
+    if (cmd.type === 'delete_trip' && (cmd.id || cmd.tripName)) {
+      const target = st.redemptions.find((x) => x.id === cmd.id) ||
+        st.redemptions.find((x) => cmd.tripName && x.tripName.toLowerCase().includes(cmd.tripName.toLowerCase()));
+      if (!target) return null;
+      return {
+        label: `Confirm Delete "${target.tripName}"`,
+        danger: true,
+        fn: () => {
+          RHQ.store.commit((s) => { s.redemptions = s.redemptions.filter((x) => x.id !== target.id); }, {
+            type: 'ai_delete_trip', title: `AI deleted trip: ${target.tripName}`, details: ''
+          });
+          U().toast(`Deleted "${target.tripName}"`);
+        }
+      };
+    }
+
+    if (cmd.type === 'mark_perk' && cmd.perkName) {
+      const kw = cmd.perkName.toLowerCase();
+      const target = st.perks.find((p) => p.status === 'unused' && p.name.toLowerCase().includes(kw)) ||
+        st.perks.find((p) => p.name.toLowerCase().includes(kw));
+      if (!target) return null;
+      return {
+        label: `Mark "${target.name}" as Used`,
+        fn: () => {
+          RHQ.store.commit((s) => {
+            const p = s.perks.find((x) => x.id === target.id);
+            if (p) {
+              p.status = 'used';
+              p.redeemed = cmd.amount !== undefined ? Number(cmd.amount) : p.amount;
+              if (cmd.trip) p.trip = cmd.trip;
+              if (cmd.notes) p.notes = cmd.notes;
+            }
+          }, { type: 'ai_mark_perk', title: `AI marked credit used: ${target.name}`, details: U().fmtMoney(target.amount) });
+          U().toast(`Marked ${target.name} as used`);
+        }
+      };
+    }
+
+    if (cmd.type === 'add_points' && cmd.event) {
+      return {
+        label: `Log +${U().fmtNum(cmd.event.amount)} ${cmd.event.program || 'pts'}`,
+        fn: () => {
+          const rec = Object.assign({
+            id: U().uid('pt'), year: new Date().getFullYear(), date: String(new Date().getFullYear()),
+            amount: 0, program: 'Chase UR', owner: st.settings.p1Name, source: 'Added via AI',
+            category: 'other', card: '', notes: '', flags: []
+          }, cmd.event);
+          RHQ.store.commit((s) => { s.pointsLedger.unshift(rec); }, {
+            type: 'ai_add_points', title: `AI logged points: ${rec.source}`, details: `${U().fmtNum(rec.amount)} ${rec.program}`
+          });
+          U().toast(`Logged ${U().fmtNum(rec.amount)} pts`);
+        }
+      };
+    }
+
+    return null;
+  }
+
+  // --- CONVERSATIONAL BUILT-IN LOCAL ASSISTANT (Zero API key required!) ---
   function runLocalAssistant(query) {
     const st = RHQ.store.getState();
     const q = query.trim();
     const ql = q.toLowerCase();
+    const p1Name = st.settings.p1Name || 'P1';
+    const p2Name = st.settings.p2Name || 'P2';
+    const now = U().todayDate();
+    const curMonth = now.getMonth() + 1;
+    const curYear = now.getFullYear();
 
-    // 1. ADD TRIP / REDEMPTION
-    if (/^(add|log|record|new)\s+(trip|redemption|booking|flight|hotel)/i.test(q)) {
+    // 1. Conversational greetings / "what should I do today / this week / focus on?"
+    if (/^(hi|hey|hello|yo|sup|good\s+(morning|afternoon|evening))\b/i.test(q) ||
+        /what should i (do|focus|check|use|work on)|briefing|summary|catch me up|anything urgent|today|this week/i.test(ql)) {
+      const actions = RHQ.engine.buildActionItems(st).filter((a) => a.status !== 'completed' && a.status !== 'dismissed');
+      const urgent = actions.filter((a) => a.priority === 'urgent');
+      const curUnused = st.perks.filter((p) => p.year === curYear && p.month === curMonth && p.status === 'unused');
+      const nextMo = new Date(curYear, curMonth, 1);
+      const nextPreview = RHQ.engine.previewMonthChecklist(st, nextMo.getFullYear(), nextMo.getMonth() + 1);
+      const p1 = RHQ.engine.calculate524(st, p1Name);
+      const p2 = RHQ.engine.calculate524(st, p2Name);
+
+      let msg = `Here's your quick briefing for today:\n\n`;
+      if (curUnused.length > 0) {
+        msg += `• Expiring this month (${U().MONTHS[curMonth]}): ${curUnused.map((p) => `${p.name} (${U().fmtMoney(p.amount)})`).join(', ')}. Just tell me "I used my ${curUnused[0].name}" and I'll check it off for you.\n`;
+      } else {
+        msg += `• You've already knocked out all your ${U().MONTHS[curMonth]} credits!\n`;
+      }
+      if (urgent.length > 0) {
+        msg += `• Top urgent items (${urgent.length}): ${urgent.slice(0, 3).map((u) => u.what).join(' · ')}.\n`;
+      }
+      msg += `• 5/24 watch: ${p1Name} is at ${p1.primaryCount}/24 (drops <5 in ${U().fmtYearMonth(p1.nextUnder5PrimaryYm)}), and ${p2Name} is at ${p2.primaryCount}/24 primary (drops <5 in ${U().fmtYearMonth(p2.nextUnder5PrimaryYm)}).\n`;
+      msg += `• Coming up on ${U().MONTHS[nextPreview.month]} 1st: ${nextPreview.items.length} credits resetting (${U().fmtMoney(nextPreview.totalCash)} cash value).\n\nWhat do you want to tackle first — credits, a trip, bank bonuses, or your next card?`;
+      return { text: msg };
+    }
+
+    // 2. Natural "I just used my X credit" / "mark X as used"
+    if (/(i\s+(just\s+)?used|mark|check off|redeemed|finished)\b/i.test(ql) && !/trip|flight|hotel|booked/i.test(ql)) {
+      const unused = st.perks.filter((p) => p.status === 'unused');
+      const hit = unused.find((p) => {
+        const words = p.name.toLowerCase().split(/[\s/()-]+/).filter((w) => w.length >= 4 && !['credit', 'monthly', 'dining', 'chase', 'amex'].includes(w));
+        return words.some((w) => ql.includes(w));
+      });
+      if (hit) {
+        const prevStatus = hit.status;
+        const prevRed = hit.redeemed;
+        RHQ.store.commit((s) => {
+          const rec = s.perks.find((x) => x.id === hit.id);
+          if (rec) { rec.status = 'used'; rec.redeemed = rec.amount; }
+        }, { type: 'ai_mark_perk', title: `Marked ${hit.name} as used via chat`, details: `${hit.card} · ${U().fmtMoney(hit.amount)}` });
+        return {
+          text: `Nice! I checked off your ${hit.name} (${U().fmtMoney(hit.amount)} on ${hit.card}) as redeemed. Did you use it for a specific trip? If so, tell me which one and I'll tag it!`,
+          action: {
+            label: 'Undo',
+            fn: () => {
+              RHQ.store.commit((s) => {
+                const rec = s.perks.find((x) => x.id === hit.id);
+                if (rec) { rec.status = prevStatus; rec.redeemed = prevRed; }
+              });
+              U().toast('Reverted ' + hit.name);
+            }
+          }
+        };
+      }
+    }
+
+    // 3. Natural Trip Logging ("I booked...", "Add trip...", "Log a flight...", or follow-up "yes, log it...")
+    const isFollowupLog = convMemory.pendingDestination && /^(yes|yeah|yep|sure|log it|add it|do it|book it)/i.test(q);
+    if (isFollowupLog || /^(add|log|record|new)\s+(a\s+)?(trip|redemption|booking|flight|hotel)/i.test(q) ||
+        /\b(i|we)\s+(just\s+)?(booked|redeemed|planned)\b/i.test(q)) {
       const fields = extractTripFields(q);
-      // Extract clean trip name by stripping command prefix, numeric tokens, dates, program & travelers
-      let name = q.replace(/^(add|log|record|new)\s+(trip|redemption|booking|flight|hotel)[:\s-]*/i, '');
+      let name = isFollowupLog ? convMemory.pendingDestination : q
+        .replace(/^(please\s+)?(add|log|record|new)\s+(a\s+)?(trip|redemption|booking|flight|hotel)(\s+to)?[:\s-]*/i, '')
+        .replace(/^(i|we)\s+(just\s+)?(booked|redeemed|planned)\s+(a\s+)?(trip|flight|hotel|tickets?)?(\s+to)?\s*/i, '');
       name = name.replace(/(\d+(?:,\d{3})*(?:\.\d+)?\s*[km]?)\s*(?:pts|points|miles|avios)\b/ig, '')
-                 .replace(/\b\d+(?:\.\d+)?k\b/ig, '')
-                 .replace(/\$?(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:in\s*)?(?:taxes|fees|tax|cash|retail|value|worth)\b/ig, '')
-                 .replace(/(?:taxes|fees|cash|retail|value|points)[:\s]+\$?\d+(?:,\d{3})*(?:\.\d+)?[km]?/ig, '')
-                 .replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+20\d{2}\b/ig, '')
-                 .replace(/\b(?:amex mr|chase ur|capital one|marriott bonvoy|hilton honors|ihg one)\b/ig, '')
-                 .replace(new RegExp(`\\b(?:${st.settings.p1Name}|${st.settings.p2Name})\\b`, 'ig'), '')
-                 .replace(/\s*&\s*/g, ' ')
-                 .replace(/\s{2,}/g, ' ').trim();
-      const shortName = name.split(/[,;-]/)[0].trim().slice(0, 48) || 'New Redemption Trip';
+        .replace(/\b\d+(?:\.\d+)?k\b/ig, '')
+        .replace(/\$?(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:in\s*)?(?:taxes|fees|tax|cash|retail|value|worth)\b/ig, '')
+        .replace(/(?:taxes|fees|cash|retail|value|points)[:\s]+\$?\d+(?:,\d{3})*(?:\.\d+)?[km]?/ig, '')
+        .replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+20\d{2}\b/ig, '')
+        .replace(/\b(?:using|for|with|on|in|and|via|my|our)\b\s*$/ig, '')
+        .replace(/\b(?:amex mr|chase ur|capital one|marriott bonvoy|hilton honors|ihg one|amex|chase)\b/ig, '')
+        .replace(new RegExp(`\\b(?:${p1Name}|${p2Name})\\b`, 'ig'), '')
+        .replace(/\s*&\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+      const shortName = name.split(/[,;-]/)[0].trim().slice(0, 48) || convMemory.pendingDestination || 'New Redemption Trip';
+      convMemory.pendingDestination = null;
+
       const newTrip = {
         id: U().uid('rd'),
         tripName: shortName,
         destination: shortName,
-        date: fields.date || String(new Date().getFullYear()),
-        travelers: fields.travelers || `${st.settings.p1Name} & ${st.settings.p2Name}`,
+        date: fields.date || String(curYear + 1),
+        travelers: fields.travelers || `${p1Name} & ${p2Name}`,
         type: fields.type || 'Trip',
         program: fields.program || 'Unspecified',
         pointsSpent: fields.pointsSpent || 0,
         taxesFees: fields.taxesFees || 0,
         cashValue: fields.cashValue || 0,
         cabinOrRoom: fields.cabinOrRoom || '',
-        status: 'planned',
+        status: /booked/i.test(q) ? 'booked' : 'planned',
         linkedCreditIds: [],
-        notes: 'Added via AI Chat: ' + q
+        notes: 'Logged via chat: ' + q
       };
       RHQ.store.commit((s) => { s.redemptions.unshift(newTrip); }, {
         type: 'ai_add_trip',
-        title: `AI Chat added trip: ${newTrip.tripName}`,
-        details: `${U().fmtNum(newTrip.pointsSpent)} pts (${newTrip.program}), Cash ${U().fmtMoney(newTrip.cashValue)}, Taxes ${U().fmtMoney(newTrip.taxesFees)}`
+        title: `Logged trip: ${newTrip.tripName}`,
+        details: `${U().fmtNum(newTrip.pointsSpent)} pts (${newTrip.program})`
       });
+      convMemory.lastTripId = newTrip.id;
       const cpp = (newTrip.pointsSpent > 0 && newTrip.cashValue > 0)
-        ? (((newTrip.cashValue - newTrip.taxesFees) / newTrip.pointsSpent) * 100).toFixed(2) + ' cpp'
-        : 'Add points & cash value to compute CPP';
+        ? `${(((newTrip.cashValue - newTrip.taxesFees) / newTrip.pointsSpent) * 100).toFixed(2)} cpp`
+        : null;
       return {
-        text: `Added "${newTrip.tripName}" to Point Redemptions:\n• Program: ${newTrip.program}\n• Points: ${U().fmtNum(newTrip.pointsSpent)}\n• Cash value: ${U().fmtMoney(newTrip.cashValue)} | Taxes: ${U().fmtMoney(newTrip.taxesFees)}\n• Effective CPP: ${cpp}\n• Date: ${newTrip.date} | Travelers: ${newTrip.travelers}\n\nYou can edit or link card credits anytime in Portfolio → Point Redemptions.`,
-        action: { label: 'Undo Add', fn: () => {
-          RHQ.store.commit((s) => { s.redemptions = s.redemptions.filter((r) => r.id !== newTrip.id); });
-          U().toast('Removed trip ' + newTrip.tripName);
-        }}
+        text: `Got it! I added **${newTrip.tripName}** (${newTrip.date}, ${newTrip.travelers}) to your Point Redemptions.\n\n` +
+          `• Program: ${newTrip.program} | Points: ${U().fmtNum(newTrip.pointsSpent)}\n` +
+          `• Retail value: ${U().fmtMoney(newTrip.cashValue)} | Taxes: ${U().fmtMoney(newTrip.taxesFees)}${cpp ? ` → ${cpp}!` : ''}\n\n` +
+          `${!cpp ? 'Want to tell me the points or retail cash price so I can calculate your CPP? Just say e.g. "set points to 110k and cash value to $6,500".' : 'Want to tweak any details or link card credits to it?'}`,
+        action: {
+          label: 'Undo Add',
+          fn: () => {
+            RHQ.store.commit((s) => { s.redemptions = s.redemptions.filter((r) => r.id !== newTrip.id); });
+            U().toast('Removed trip ' + newTrip.tripName);
+          }
+        }
       };
     }
 
-    // 2. UPDATE / EDIT EXISTING TRIP
-    if (/^(update|edit|change|modify|set)\s+/i.test(q) && st.redemptions.length > 0) {
+    // 4. Conversational Update / Edit Trip (including follow-ups like "actually change points to 110k")
+    if (/^(?:(?:actually|please)\s+)?(update|edit|change|modify|set)\b/i.test(q) && st.redemptions.length > 0) {
       const target = findMatchingTrip(st.redemptions, q);
       if (target) {
         const prev = U().deepClone(target);
@@ -3907,231 +4143,278 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
         }
         const changedKeys = Object.keys(fields);
         if (changedKeys.length === 0) {
-          return { text: `Found "${target.tripName}", but couldn't tell which field to update. Try specifying e.g. "Update ${target.tripName} points 120000 cash 3500 taxes 120" or "Update ${target.tripName} notes: booked via Aeroplan".` };
+          return { text: `Sure, I've got ${target.tripName} pulled up. What would you like to change — points, cash price, taxes, dates, or notes?` };
         }
         RHQ.store.commit((s) => {
           const rec = s.redemptions.find((r) => r.id === target.id);
           if (rec) Object.assign(rec, fields);
-        }, {
-          type: 'ai_edit_trip',
-          title: `AI Chat updated trip: ${target.tripName}`,
-          details: 'Updated fields: ' + changedKeys.join(', ')
-        });
+        }, { type: 'ai_edit_trip', title: `Updated trip: ${target.tripName}`, details: changedKeys.join(', ') });
+        convMemory.lastTripId = target.id;
+        const pts = fields.pointsSpent ?? target.pointsSpent;
+        const cash = fields.cashValue ?? target.cashValue;
+        const tax = fields.taxesFees ?? target.taxesFees;
+        const cpp = (pts > 0 && cash > 0) ? ` (${(((cash - tax) / pts) * 100).toFixed(2)} cpp)` : '';
         return {
-          text: `Updated "${target.tripName}" (${changedKeys.join(', ')}).\n• Points: ${U().fmtNum(fields.pointsSpent ?? target.pointsSpent)}\n• Cash value: ${U().fmtMoney(fields.cashValue ?? target.cashValue)} | Taxes: ${U().fmtMoney(fields.taxesFees ?? target.taxesFees)}`,
-          action: { label: 'Undo Edit', fn: () => {
-            RHQ.store.commit((s) => {
-              const idx = s.redemptions.findIndex((r) => r.id === prev.id);
-              if (idx >= 0) s.redemptions[idx] = prev;
-            });
-            U().toast('Reverted trip ' + prev.tripName);
-          }}
+          text: `Updated ${target.tripName}!\n• Points: ${U().fmtNum(pts)} | Retail: ${U().fmtMoney(cash)} | Taxes: ${U().fmtMoney(tax)}${cpp}`,
+          action: {
+            label: 'Undo Edit',
+            fn: () => {
+              RHQ.store.commit((s) => {
+                const i = s.redemptions.findIndex((r) => r.id === prev.id);
+                if (i >= 0) s.redemptions[i] = prev;
+              });
+              U().toast('Reverted ' + prev.tripName);
+            }
+          }
         };
       }
     }
 
-    // 3. DELETE TRIP (Requires confirmation!)
+    // 5. Delete Trip (with confirmation)
     if (/^(delete|remove)\s+(trip|redemption)/i.test(q)) {
-      const target = st.redemptions.find((r) => ql.includes(r.tripName.toLowerCase()));
+      const target = findMatchingTrip(st.redemptions, q);
       if (target) {
         return {
-          text: `Confirm deleting "${target.tripName}" from Point Redemptions?`,
-          action: { label: `Delete "${target.tripName}"`, danger: true, fn: () => {
-            RHQ.store.commit((s) => { s.redemptions = s.redemptions.filter((r) => r.id !== target.id); }, {
-              type: 'ai_delete_trip', title: `Deleted trip: ${target.tripName}`, details: 'Confirmed via AI Chat.'
-            });
-            U().toast(`Deleted "${target.tripName}"`);
-          }}
+          text: `Just double-checking — should I delete "${target.tripName}" from your Point Redemptions?`,
+          action: {
+            label: `Delete "${target.tripName}"`,
+            danger: true,
+            fn: () => {
+              RHQ.store.commit((s) => { s.redemptions = s.redemptions.filter((r) => r.id !== target.id); });
+              U().toast(`Deleted "${target.tripName}"`);
+            }
+          }
         };
       }
-      return { text: 'Which trip should I delete? Existing trips: ' + st.redemptions.map((r) => r.tripName).join(', ') };
     }
 
-    // 4. 5/24 & ELIGIBILITY QUESTIONS
-    if (/5\/24|eligib|apply|window|next card/i.test(ql)) {
-      const p1 = RHQ.engine.calculate524(st, st.settings.p1Name);
-      const p2 = RHQ.engine.calculate524(st, st.settings.p2Name);
-      return {
-        text: `Chase 5/24 Status (Estimated as of ${U().fmtYearMonth(p1.asOfYm)}):\n\n` +
-          `• ${p1.owner}: ${p1.primaryCount}/24 primary (${p1.eligiblePrimaryNow ? 'Under 5/24' : 'At/Over 5/24'})\n` +
-          `  Next drop under 5/24: ${U().fmtYearMonth(p1.nextUnder5PrimaryYm)} | Preferred windows: Mar & Sep\n\n` +
-          `• ${p2.owner}: ${p2.primaryCount}/24 primary${p2.auCount ? ` (${p2.totalWithAU}/24 incl. ${p2.auCount} Amex AU)` : ''}\n` +
-          `  Next drop under 5/24 (primary): ${U().fmtYearMonth(p2.nextUnder5PrimaryYm)} | Incl. AU: ${U().fmtYearMonth(p2.nextUnder5AllYm)} | Preferred windows: Jun & Dec\n\n` +
-          `Note: UK cards (Amex UK Gold) and US business cards do not count toward US 5/24. Always verify against personal credit reports.`
-      };
-    }
+    // 6. Travel Planning / Sweet Spot / Business Class Advice!
+    if (/fly|business class|airline|rank|sweet spot|book.*to|planning.*trip|go to|travel to|europe|london|tokyo|japan|germany|asia|dubai|emirates|singapore|qatar|polaris|ana|aeroplan|avios/i.test(ql)) {
+      const destMatch = q.match(/(?:to|in|visit)\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)/);
+      const dest = destMatch ? destMatch[1] : null;
+      if (dest) convMemory.pendingDestination = dest;
 
-    // 5. TRIP / CREDIT LOOKUP BY DESTINATION
-    const matchedTrip = st.redemptions.find((r) => ql.includes(r.tripName.toLowerCase()));
-    const matchedPerksByTrip = st.perks.filter((p) => p.trip && ql.includes(p.trip.toLowerCase()));
-    if (matchedTrip || matchedPerksByTrip.length > 0) {
-      const tripName = matchedTrip ? matchedTrip.tripName : matchedPerksByTrip[0].trip;
-      const linked = st.perks.filter((p) =>
-        (p.trip && p.trip.toLowerCase() === tripName.toLowerCase()) ||
-        (matchedTrip && (matchedTrip.linkedCreditIds || []).includes(p.id))
-      );
-      const totalCredits = linked.reduce((s, p) => s + Number(p.redeemed || 0), 0);
-      let resp = `Trip Summary — ${tripName}:\n`;
-      if (matchedTrip) {
-        const cpp = (matchedTrip.pointsSpent > 0 && matchedTrip.cashValue > 0)
-          ? (((matchedTrip.cashValue - matchedTrip.taxesFees) / matchedTrip.pointsSpent) * 100).toFixed(2) + ' cpp'
-          : 'Not entered yet';
-        resp += `• Date: ${matchedTrip.date || 'TBD'} | Travelers: ${matchedTrip.travelers || 'TBD'}\n`;
-        resp += `• Points Spent: ${U().fmtNum(matchedTrip.pointsSpent)} (${matchedTrip.program}) | Cash Value: ${U().fmtMoney(matchedTrip.cashValue)} | CPP: ${cpp}\n`;
+      const matchingHacks = st.travelStrategies.filter((t) => {
+        const hay = `${t.title} ${t.program} ${t.route} ${t.currency} ${t.bookingMethod}`.toLowerCase();
+        return ql.split(/\s+/).filter((w) => w.length >= 4 && !['should', 'would', 'could', 'about', 'flight', 'points', 'travel', 'planning', 'business', 'class'].includes(w))
+          .some((w) => hay.includes(w));
+      });
+      const topRanks = (st.businessClassRankings || []).slice(0, 5).map((r, i) => `#${i + 1} ${r.airline}`).join(', ');
+
+      let resp = dest ? `Planning ${dest} sounds awesome! Here's what stands out from your playbook:\n\n` : `From your travel playbook & rankings:\n\n`;
+      if (matchingHacks.length > 0) {
+        resp += matchingHacks.slice(0, 4).map((h) => `• ${h.title} (${h.currency}${h.awardCost && h.awardCost !== 'N/A' ? ' — ' + h.awardCost : ''})`).join('\n') + '\n';
+        resp += `\n(Remember to verify live award space & current pricing before transferring points!)\n`;
+      } else {
+        resp += `• Your top personal Business Class picks: ${topRanks}.\n• Remember Marriott 5th-night-free & IHG 4th-night-free if booking hotels, and Seats.aero / ExpertFlyer for last-minute seat upgrades.\n`;
       }
-      if (linked.length > 0) {
-        resp += `\nLinked Card Credits (${U().fmtMoney(totalCredits)} cash + ${linked.filter((p) => p.valueType !== 'cash').length} cert/pass):\n`;
-        resp += linked.map((p) => `• ${p.name} (${p.card}): ${p.amount > 0 ? U().fmtMoney(p.redeemed) : p.valueType}`).join('\n');
-      }
+      if (dest) resp += `\nWant me to log "${dest}" as a planned trip in Point Redemptions? Just say "yes, log it"!`;
       return { text: resp };
     }
 
-    // 6. UNUSED / EXPIRING CREDITS
-    if (/unused|expir|left|remaining|perk|credit/i.test(ql)) {
-      const unused = st.perks.filter((p) => p.status === 'unused');
-      if (unused.length === 0) return { text: 'No active unused credits currently tracked!' };
-      const sum = unused.reduce((s, p) => s + Number(p.amount || 0), 0);
+    // 7. 5/24 & Next Card Application Strategy
+    if (/5\/24|eligib|apply|window|next card|chase card|get a card|open a card/i.test(ql)) {
+      const p1 = RHQ.engine.calculate524(st, p1Name);
+      const p2 = RHQ.engine.calculate524(st, p2Name);
       return {
-        text: `Active Unused Credits (${unused.length} items, ${U().fmtMoney(sum)} cash value):\n` +
-          unused.slice(0, 12).map((p) => `• [${U().MONTHS_SHORT[p.month]}] ${p.name} (${p.card}, ${p.owner}) — ${p.amount > 0 ? U().fmtMoney(p.amount) : p.valueType}${p.expirationDate ? ' · exp ' + p.expirationDate : ''}`).join('\n')
+        text: `Here's where you both stand on Chase 5/24 right now:\n\n` +
+          `• ${p1.owner}: ${p1.primaryCount}/24 primary — ${p1.eligiblePrimaryNow ? 'under 5/24 right now!' : `drops under 5/24 in ${U().fmtYearMonth(p1.nextUnder5PrimaryYm)} (right after your March preferred window).`}\n` +
+          `• ${p2.owner}: ${p2.primaryCount}/24 primary${p2.auCount ? ` (${p2.totalWithAU}/24 counting the Amex Gold AU, which you can usually argue off on recon)` : ''} — drops under 5/24 primary in ${U().fmtYearMonth(p2.nextUnder5PrimaryYm)}.\n\n` +
+          `Until you drop below 5/24, non-reporting business cards (like Chase Ink / Amex Business — noting Chase still requires <5/24 to approve Inks) or UK cards won't add to your US 5/24 count. Always double-check your credit report & issuer family rules before applying!`
       };
     }
 
-    // 7. BANK BONUSES
-    if (/bank|bonus|cass|pending|maintenance/i.test(ql)) {
+    // 8. Profitability ("Is Amex Plat / CSR worth keeping?")
+    if (/worth it|keep|cancel|downgrade|platinum|sapphire reserve|profitab|annual fee/i.test(ql)) {
+      const lines = st.profitabilityModels.map((m) => {
+        const pers = m.benefits.reduce((s, b) => s + Number(b.personalValue || 0), 0);
+        const fees = m.annualFees.reduce((s, f) => s + Number(f.amount || 0), 0);
+        return `• ${m.name}: Personal value ${U().fmtMoney(pers)} − Fees ${U().fmtMoney(fees)} = ${U().fmtSignedMoney(pers - fees)} net`;
+      }).join('\n');
+      return {
+        text: `Looking at your live Profitability Calculators:\n\n${lines}\n\nYou can tweak any line item live under Portfolio → Profitability Calculators (and check Retention Offers before your next annual fee posts!).`
+      };
+    }
+
+    // 9. Trip Lookup by Existing Destination
+    const matchedTrip = st.redemptions.find((r) => ql.includes(r.tripName.toLowerCase()));
+    if (matchedTrip) {
+      convMemory.lastTripId = matchedTrip.id;
+      const linked = st.perks.filter((p) => (matchedTrip.linkedCreditIds || []).includes(p.id) || (p.trip && p.trip.toLowerCase() === matchedTrip.tripName.toLowerCase()));
+      const linkedCash = linked.reduce((s, p) => s + Number(p.redeemed || 0), 0);
+      const cpp = (matchedTrip.pointsSpent > 0 && matchedTrip.cashValue > 0)
+        ? `${(((matchedTrip.cashValue - matchedTrip.taxesFees) / matchedTrip.pointsSpent) * 100).toFixed(2)} cpp`
+        : 'not calculated yet';
+      return {
+        text: `Here's what I have on your ${matchedTrip.tripName} trip (${matchedTrip.date || 'Date TBD'}, ${matchedTrip.travelers}):\n\n` +
+          `• Points: ${U().fmtNum(matchedTrip.pointsSpent)} (${matchedTrip.program}) | Retail: ${U().fmtMoney(matchedTrip.cashValue)} | CPP: ${cpp}\n` +
+          (linked.length ? `• Linked card credits (${U().fmtMoney(linkedCash)}): ${linked.map((p) => `${p.name} (${p.amount > 0 ? U().fmtMoney(p.redeemed) : p.valueType})`).join(', ')}\n` : '') +
+          `\nWant to update its points, cash value, or notes? Just tell me — like "update points to 150k and cash value to $3,000".`
+      };
+    }
+
+    // 10. Unused Credits / Perks
+    if (/unused|expir|left|remaining|perk|credit|1st|first of/i.test(ql)) {
+      const unused = st.perks.filter((p) => p.status === 'unused');
+      const sum = unused.reduce((s, p) => s + Number(p.amount || 0), 0);
+      return {
+        text: unused.length === 0
+          ? 'You have zero unused active credits right now — nice work!'
+          : `You have ${unused.length} active unused credits totaling ${U().fmtMoney(sum)}:\n\n` +
+            unused.slice(0, 10).map((p) => `• ${p.name} (${p.card}, ${U().MONTHS_SHORT[p.month]}) — ${p.amount > 0 ? U().fmtMoney(p.amount) : p.valueType}`).join('\n') +
+            `\n\nTell me whenever you use one (e.g. "I just used my DoorDash credit") and I'll check it off!`
+      };
+    }
+
+    // 11. Bank Bonuses (dynamically matches any bank name in user's portfolio!)
+    if (/bank|bonus|cass|pending|maintenance|checking|savings/i.test(ql) || st.bankBonuses.some((b) => ql.includes(b.bank.toLowerCase()))) {
       const a = RHQ.engine.computeAnalytics(st);
       const pend = st.bankBonuses.filter((b) => b.status === 'pending' || b.status === 'maintenance_required');
       return {
-        text: `Bank Bonus Summary:\n• Completed / Paid Out: ${U().fmtMoney(a.bankCompletedTotalUsd)} (US: ${U().fmtMoney(a.bankUsUsd)}, UK approx USD: ${U().fmtMoney(a.bankUkApproxUsd)})\n• Pending: ${U().fmtMoney(a.bankPendingUsd)}\n\nAction Needed (${pend.length}):\n` +
-          pend.map((b) => `• ${b.bank} (${b.country}, ${b.status.replace('_', ' ')}): ${b.isApproxUsd ? '~' : ''}${U().fmtMoney(b.reportedUsdValue)} — ${(b.requirements || []).filter((r) => !r.done).map((r) => r.text).join('; ')}`).join('\n')
+        text: `You've earned ${U().fmtMoney(a.bankCompletedTotalUsd)} across completed US & UK bank bonuses, with ${U().fmtMoney(a.bankPendingUsd)} still pending:\n\n` +
+          pend.map((b) => `• ${b.bank} (${b.country}, ${b.status.replace('_', ' ')}): ${b.isApproxUsd ? '~' : ''}${U().fmtMoney(b.reportedUsdValue)} — left: ${(b.requirements || []).filter((r) => !r.done).map((r) => r.text).join('; ')}`).join('\n')
       };
     }
 
-    // 8. DISCREPANCIES / AUDIT
-    if (/discrepanc|audit|flag|conflict|error|issue/i.test(ql)) {
+    // 12. Audit / Discrepancies / Totals
+    if (/discrepanc|audit|flag|conflict|issue|total|earn|how much/i.test(ql)) {
+      const a = RHQ.engine.computeAnalytics(st);
       const issues = RHQ.engine.auditDataIntegrity(st);
       return {
-        text: `Found ${issues.length} Data Integrity items (all original notes preserved):\n` +
-          issues.slice(0, 8).map((i) => `• [${i.category}] ${i.title}`).join('\n') +
-          (issues.length > 8 ? `\n…and ${issues.length - 8} more (see Home → Data Integrity).` : '')
+        text: `Your portfolio snapshot: ${U().fmtNum(a.totalPoints)} lifetime points earned, ${U().fmtMoney(a.perksRedeemedCash)} in 2026 cash perks (${a.perksUtilizationPct}% used), and ${U().fmtMoney(a.bankCompletedTotalUsd)} in completed bank bonuses (net cash after open annual fees: ${U().fmtSignedMoney(a.netCashMinusFeesUsd)}).\n\nI'm also keeping an eye on ${issues.length} audit items (like ${issues.slice(0, 2).map((i) => i.title).join('; ')}). Want details on any of these?`
       };
     }
 
-    // 9. TRIPS / CPP OVERVIEW
-    if (/trip|redemption|cpp|average/i.test(ql)) {
-      const withPts = st.redemptions.filter((r) => r.pointsSpent > 0 && r.cashValue > 0);
-      const totPts = withPts.reduce((s, r) => s + r.pointsSpent, 0);
-      const totNet = withPts.reduce((s, r) => s + (r.cashValue - (r.taxesFees || 0)), 0);
-      const avgCpp = totPts > 0 ? ((totNet / totPts) * 100).toFixed(2) + ' cpp' : 'N/A (import your Point Redemptions sheet or log trips with points + cash value)';
-      return {
-        text: `Point Redemptions Overview (${st.redemptions.length} trips tracked):\n• Average CPP (trips with points & cash): ${avgCpp}\n• Trips: ${st.redemptions.map((r) => r.tripName).join(', ')}\n\nTip: Say "Update [Trip Name] points 120000 cash 3200" or import your Google Sheet CSV in Portfolio → Point Redemptions.`
-      };
-    }
-
-    // 10. ANNUAL FEES / PROFITABILITY / EARNINGS
-    if (/fee|profit|earn|total|points|worth/i.test(ql)) {
-      const a = RHQ.engine.computeAnalytics(st);
-      return {
-        text: `Portfolio Financial Snapshot:\n• Lifetime Points Logged: ${U().fmtNum(a.totalPoints)} pts (Reported rounded: 4,410,000)\n• Cash Perks Redeemed: ${U().fmtMoney(a.perksRedeemedCash)} (${a.perksUtilizationPct}% utilization)\n• Bank Bonuses Completed: ${U().fmtMoney(a.bankCompletedTotalUsd)} (${U().fmtMoney(a.bankDuplicateWithLedgerUsd)} point-linked deduplicated in combined total)\n• Active Open Annual Fees: ${U().fmtMoney(a.annualFeesUsd)} USD${a.annualFeesGbp ? ' + ' + U().fmtMoney(a.annualFeesGbp, 'GBP') : ''}\n• Net Cash Value (Cash Perks + Deduplicated Banks + Cash Retention − Fees): ${U().fmtSignedMoney(a.netCashMinusFeesUsd)}`
-      };
-    }
-
+    // Warm conversational fallback + 1-tap Free Gemini AI prompt
     return {
-      text: `I didn't match a specific command for "${q}".\n\nI can:\n• Add a trip: "Add trip Lisbon TAP Business 70k Aeroplan $60 taxes $3200 cash Oct 2027"\n• Edit a trip: "Update [Trip Name] points 120000 cash 2800"\n• Query trips & credits: "What credits did I use for [Trip Name]?"\n• Check 5/24, unused credits, bank bonuses, annual fees, or discrepancies.\n\nWant full open-ended LLM Q&A? Add a free Google AI Studio Gemini API key in Settings ($0 free tier).`
+      text: `I'm running in offline local mode right now, so I'm best at quick portfolio checks, logging/updating trips, marking credits used, and searching your travel notes — and I didn't quite catch what you need from "${q}".\n\nFor true open-ended conversation (like chatting with Gemini/ChatGPT directly over all your cards, perks, and travel plans), tap **"Connect Free Gemini AI ($0)"** at the top of this chat — it takes 15 seconds with a free Google AI Studio key!`
     };
   }
 
-  async function callGeminiIfConfigured(userText) {
-    const key = RHQ.store.getGeminiKey();
-    if (!key) return null;
+  // --- FULL MULTI-TURN CONVERSATIONAL GEMINI LLM ($0 FREE TIER BYOK) ---
+  function buildRichPortfolioContext() {
     const st = RHQ.store.getState();
     const a = RHQ.engine.computeAnalytics(st);
     const p1 = RHQ.engine.calculate524(st, st.settings.p1Name);
     const p2 = RHQ.engine.calculate524(st, st.settings.p2Name);
+    const nextMo = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1);
+    const nextPreview = RHQ.engine.previewMonthChecklist(st, nextMo.getFullYear(), nextMo.getMonth() + 1);
 
-    const contextObj = {
+    return {
       today: new Date().toISOString().slice(0, 10),
-      p1_524: { owner: p1.owner, primary: p1.primaryCount, nextUnder5: p1.nextUnder5PrimaryYm },
-      p2_524: { owner: p2.owner, primary: p2.primaryCount, withAU: p2.totalWithAU, nextUnder5Primary: p2.nextUnder5PrimaryYm },
-      analytics: {
-        lifetimePoints: a.totalPoints, perksRedeemedCash: a.perksRedeemedCash,
-        bankCompletedUsd: a.bankCompletedTotalUsd, bankPendingUsd: a.bankPendingUsd, annualFeesUsd: a.annualFeesUsd
+      household: { p1: st.settings.p1Name, p2: st.settings.p2Name, p1Windows: st.settings.p1Windows, p2Windows: st.settings.p2Windows },
+      chase524: {
+        p1: { primary: p1.primaryCount, nextUnder5: p1.nextUnder5PrimaryYm, slots: p1.countedPrimary.map((x) => `${x.card.name} (drops ${x.dropOffYm})`) },
+        p2: { primary: p2.primaryCount, withAU: p2.totalWithAU, nextUnder5Primary: p2.nextUnder5PrimaryYm, slots: p2.countedPrimary.concat(p2.countedAU).map((x) => `${x.card.name} (drops ${x.dropOffYm})`) }
       },
+      totals: {
+        lifetimePoints: a.totalPoints, perksRedeemedCash: a.perksRedeemedCash, perksUtilizationPct: a.perksUtilizationPct,
+        bankCompletedUsd: a.bankCompletedTotalUsd, bankPendingUsd: a.bankPendingUsd, annualFeesUsd: a.annualFeesUsd, netCashUsd: a.netCashMinusFeesUsd
+      },
+      openCards: st.cards.filter((c) => c.status === 'open').map((c) => ({ owner: c.owner, name: c.name, country: c.country, type: c.type, opened: c.openedDate, af: c.annualFee })),
       unusedPerks: st.perks.filter((p) => p.status === 'unused').map((p) => ({ name: p.name, card: p.card, owner: p.owner, amount: p.amount, month: p.month, exp: p.expirationDate })),
-      pendingBanks: st.bankBonuses.filter((b) => b.status === 'pending' || b.status === 'maintenance_required').map((b) => ({ bank: b.bank, amount: b.reportedUsdValue, status: b.status, remaining: b.requirements.filter((r) => !r.done).map((r) => r.text) })),
-      redemptions: st.redemptions.map((r) => ({ id: r.id, tripName: r.tripName, date: r.date, program: r.program, pointsSpent: r.pointsSpent, taxesFees: r.taxesFees, cashValue: r.cashValue, travelers: r.travelers, notes: r.notes }))
+      next1stOfMonthReset: { month: `${nextPreview.year}-${nextPreview.month}`, count: nextPreview.items.length, totalCash: nextPreview.totalCash },
+      pendingAndMaintBanks: st.bankBonuses.filter((b) => b.status === 'pending' || b.status === 'maintenance_required').map((b) => ({
+        bank: b.bank, country: b.country, status: b.status, amount: b.reportedUsdValue, deadline: b.deadline || '', remaining: (b.requirements || []).filter((r) => !r.done).map((r) => r.text)
+      })),
+      profitabilityModels: st.profitabilityModels.map((m) => ({
+        name: m.name,
+        personalTotal: m.benefits.reduce((s, b) => s + Number(b.personalValue || 0), 0),
+        fees: m.annualFees.reduce((s, f) => s + Number(f.amount || 0), 0)
+      })),
+      redemptions: st.redemptions.map((r) => ({ id: r.id, tripName: r.tripName, date: r.date, program: r.program, pointsSpent: r.pointsSpent, taxesFees: r.taxesFees, cashValue: r.cashValue, travelers: r.travelers, status: r.status, notes: r.notes })),
+      travelHacks: st.travelStrategies.map((t) => `${t.title}: ${t.bookingMethod} (${t.awardCost})`),
+      businessClassRankings: st.businessClassRankings.map((r, i) => `${i + 1}. ${r.airline}`)
     };
+  }
 
-    const sysPrompt = `You are Rewards HQ AI Assistant for a two-player US & UK credit card portfolio (${st.settings.p1Name} & ${st.settings.p2Name}).
-Answer concisely using ONLY the live JSON context below. Never invent numbers.
-If the user asks to ADD or UPDATE a trip in redemptions, end your response with a JSON block inside <RHQ_ACTION>{...}</RHQ_ACTION> using:
-- {"type":"add_trip","trip":{"tripName":"","destination":"","date":"","travelers":"","type":"Flight|Hotel|Trip","program":"","pointsSpent":0,"taxesFees":0,"cashValue":0,"cabinOrRoom":"","status":"planned","notes":""}}
-- {"type":"update_trip","id":"rd-...","fields":{...}}
-Context JSON:\n${JSON.stringify(contextObj)}`;
+  async function callGeminiConversational() {
+    const key = RHQ.store.getGeminiKey();
+    if (!key) return null;
 
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: sysPrompt + '\n\nUser request: ' + userText }] }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 700 }
-      })
-    });
-    if (!res.ok) throw new Error(`Gemini API HTTP ${res.status}`);
-    const data = await res.json();
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    if (!raw) throw new Error('Empty Gemini response');
+    const systemText = `You are Rewards HQ's friendly, sharp, conversational personal travel-rewards strategist and assistant for a two-player US & UK credit card portfolio.
+Talk naturally like a knowledgeable, concise friend who knows credit card churning, Chase 5/24, UK CASS bank switches, and award sweet spots inside out. Keep replies clear, warm, and scannable on an iPhone screen (avoid giant walls of text unless asked).
+Use ONLY real facts from the live portfolio JSON below — never invent card balances or claim unverified sweet-spot prices are guaranteed.
 
-    const actMatch = raw.match(/<RHQ_ACTION>([\s\S]*?)<\/RHQ_ACTION>/);
-    const cleanText = raw.replace(/<RHQ_ACTION>[\s\S]*?<\/RHQ_ACTION>/g, '').trim();
-    let action = null;
-    if (actMatch) {
-      try {
-        const cmd = JSON.parse(actMatch[1]);
-        if (cmd.type === 'add_trip' && cmd.trip) {
-          action = {
-            label: `Confirm Add "${cmd.trip.tripName}"`,
-            fn: () => {
-              const rec = Object.assign({ id: U().uid('rd'), linkedCreditIds: [] }, cmd.trip);
-              RHQ.store.commit((s) => { s.redemptions.unshift(rec); }, {
-                type: 'ai_add_trip', title: `Gemini AI added trip: ${rec.tripName}`, details: `${U().fmtNum(rec.pointsSpent)} pts`
-              });
-              U().toast(`Added trip "${rec.tripName}"`);
-            }
-          };
-        } else if (cmd.type === 'update_trip' && cmd.id && cmd.fields) {
-          action = {
-            label: 'Confirm Trip Update',
-            fn: () => {
-              RHQ.store.commit((s) => {
-                const r = s.redemptions.find((x) => x.id === cmd.id);
-                if (r) Object.assign(r, cmd.fields);
-              }, { type: 'ai_edit_trip', title: `Gemini AI updated trip ${cmd.id}`, details: Object.keys(cmd.fields).join(', ') });
-              U().toast('Trip updated');
-            }
-          };
-        }
-      } catch (_) { /* ignore malformed action json */ }
+If the user asks to log, change, or mark something in the app, confirm naturally in your message AND append ONE structured JSON tag at the very end:
+<RHQ_ACTION>{"type":"add_trip","trip":{"tripName":"","destination":"","date":"","travelers":"","type":"Flight","program":"","pointsSpent":0,"taxesFees":0,"cashValue":0,"cabinOrRoom":"","status":"planned","notes":""}}</RHQ_ACTION>
+or <RHQ_ACTION>{"type":"update_trip","id":"rd-...","tripName":"","fields":{"pointsSpent":0,"cashValue":0,"taxesFees":0,"notes":""}}</RHQ_ACTION>
+or <RHQ_ACTION>{"type":"delete_trip","id":"rd-...","tripName":""}</RHQ_ACTION>
+or <RHQ_ACTION>{"type":"mark_perk","perkName":"DoorDash","trip":"","notes":""}</RHQ_ACTION>
+or <RHQ_ACTION>{"type":"add_points","event":{"amount":40000,"program":"Chase UR","source":"","category":"referral","owner":""}}</RHQ_ACTION>
+
+LIVE PORTFOLIO JSON:
+${JSON.stringify(buildRichPortfolioContext())}`;
+
+    // Build genuine multi-turn history (last 12 messages, starting with a user message)
+    const recent = messages.slice(-12);
+    const contents = [];
+    for (const m of recent) {
+      if (contents.length === 0 && m.role !== 'user') continue;
+      contents.push({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: [{ text: m.text }]
+      });
     }
-    return { text: cleanText, meta: 'Gemini 2.5 Flash (BYOK Free Tier)', action };
+
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    let lastErr = null;
+    for (const model of models) {
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: systemText }] },
+            contents,
+            generationConfig: { temperature: 0.6, maxOutputTokens: 900 }
+          })
+        });
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => '');
+          throw new Error(`HTTP ${res.status}${errBody.includes('API_KEY_INVALID') ? ' (Invalid API key)' : ''}`);
+        }
+        const data = await res.json();
+        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        if (!raw) throw new Error('Empty response');
+
+        const actMatch = raw.match(/<RHQ_ACTION>([\s\S]*?)<\/RHQ_ACTION>/);
+        const cleanText = raw.replace(/<RHQ_ACTION>[\s\S]*?<\/RHQ_ACTION>/g, '').trim();
+        let action = null;
+        if (actMatch) {
+          try {
+            action = executeStructuredAction(JSON.parse(actMatch[1]));
+          } catch (_) { /* ignore malformed action */ }
+        }
+        return { text: cleanText, meta: `${model} · Conversational AI ($0 Free Tier)`, action };
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('Gemini unavailable');
   }
 
   async function sendMessage(text) {
-    if (!text || !text.trim()) return;
+    if (!text || !text.trim() || isThinking) return;
     messages.push({ role: 'user', text: text.trim() });
+    isThinking = true;
     renderDrawer();
 
     let reply = null;
-    if (RHQ.store.getGeminiKey()) {
-      try {
-        reply = await callGeminiIfConfigured(text.trim());
-      } catch (err) {
+    try {
+      if (RHQ.store.getGeminiKey()) {
+        try {
+          reply = await callGeminiConversational();
+        } catch (err) {
+          reply = runLocalAssistant(text.trim());
+          reply.meta = `Offline fallback (Gemini error: ${err.message})`;
+        }
+      } else {
         reply = runLocalAssistant(text.trim());
-        reply.meta = `Local Engine fallback (Gemini error: ${err.message})`;
+        reply.meta = 'Built-in Local Assistant · Connect free Gemini AI above for full conversation';
       }
-    } else {
-      reply = runLocalAssistant(text.trim());
-      reply.meta = 'Built-in Local Engine ($0 · Offline)';
+    } finally {
+      isThinking = false;
     }
 
     messages.push({ role: 'assistant', text: reply.text, meta: reply.meta, action: reply.action });
@@ -4145,30 +4428,45 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
     drawer.innerHTML = `
       <div class="modal-head">
         <div>
-          <h3>Trip &amp; Rewards AI Chat</h3>
-          <div class="faint" style="font-size:11px;">${hasGemini ? 'Gemini 2.5 Flash Connected (Free Tier)' : 'Local Portfolio Engine ($0 · Add optional free Gemini key in Settings)'}</div>
+          <h3>Trip &amp; Rewards AI</h3>
+          <div class="faint" style="font-size:11px;">${hasGemini ? 'Gemini Conversational AI Connected ($0 Free Tier)' : 'Offline Mode · Tap below for full Gemini AI ($0)'}</div>
         </div>
-        <button class="icon-btn" id="ai-close-btn" aria-label="Close AI Chat">✕</button>
+        <div class="row" style="gap:6px;">
+          <button class="btn btn-xs ${hasGemini ? 'btn-pos' : 'btn-gold'}" id="ai-key-toggle">${hasGemini ? 'AI Key ✓' : 'Upgrade AI ($0)'}</button>
+          <button class="icon-btn" id="ai-close-btn" aria-label="Close AI Chat">✕</button>
+        </div>
       </div>
+      ${showKeySetup || (!hasGemini && messages.length <= 2) ? `
+        <div style="padding:10px 14px;border-bottom:1px solid var(--border);background:var(--bg-raised);font-size:12px;">
+          <div class="row-between" style="margin-bottom:6px;">
+            <strong>Full Conversational AI (Google Gemini — \$0 Free Tier)</strong>
+            ${showKeySetup ? '<button class="btn btn-xs btn-subtle" id="ai-key-hide">Hide</button>' : ''}
+          </div>
+          <div class="muted" style="margin-bottom:8px;">
+            For true ChatGPT/Gemini-style conversation over your entire portfolio: get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent);">aistudio.google.com/apikey ↗</a> (15 sec, no credit card) and paste it below. Stored only on this device.
+          </div>
+          <div class="row" style="gap:6px;">
+            <input type="password" id="ai-inline-key" value="${U().esc(RHQ.store.getGeminiKey())}" placeholder="Paste free AIza… Gemini API key" style="padding:6px 9px;" />
+            <button class="btn btn-sm btn-gold" id="ai-inline-save">Connect</button>
+          </div>
+        </div>
+      ` : ''}
       <div class="ai-messages" id="ai-messages">
         ${messages.map((m, idx) => `
-          <div class="chat-bubble ${m.role}">
-            <div>${U().esc(m.text)}</div>
-            ${m.action ? `<div style="margin-top:8px;"><button class="btn btn-xs ${m.action.danger ? 'btn-danger' : 'btn-gold'}" data-ai-act="${idx}">${U().esc(m.action.label)}</button></div>` : ''}
-            ${m.meta ? `<div class="faint" style="font-size:10px;margin-top:5px;">${U().esc(m.meta)}</div>` : ''}
-          </div>
+          <div class="chat-bubble ${m.role}"><div class="chat-bubble-text">${U().esc(m.text)}</div>${m.action ? `<div style="margin-top:8px;"><button class="btn btn-xs ${m.action.danger ? 'btn-danger' : 'btn-gold'}" data-ai-act="${idx}">${U().esc(m.action.label)}</button></div>` : ''}${m.meta ? `<div class="faint" style="font-size:10px;margin-top:5px;">${U().esc(m.meta)}</div>` : ''}</div>
         `).join('')}
+        ${isThinking ? '<div class="chat-bubble assistant"><span class="muted">Thinking…</span></div>' : ''}
       </div>
       <div class="ai-prompts">
-        <button class="tab-pill" data-ai-quick="What is our 5/24 status?">5/24 status</button>
+        <button class="tab-pill" data-ai-quick="What should I focus on this week?">Daily briefing</button>
+        <button class="tab-pill" data-ai-quick="How should I book business class to Europe?">Europe sweet spots</button>
+        <button class="tab-pill" data-ai-quick="When can we apply for our next Chase card?">Next Chase card</button>
+        <button class="tab-pill" data-ai-quick="Is Amex Platinum worth keeping?">Plat profitability</button>
         <button class="tab-pill" data-ai-quick="What credits are unused right now?">Unused credits</button>
-        <button class="tab-pill" data-ai-quick="Show my trips and average CPP">My trips</button>
-        <button class="tab-pill" data-ai-quick="Bank bonuses pending">Pending banks</button>
-        <button class="tab-pill" data-ai-quick="Show data discrepancies">Audit issues</button>
       </div>
       <form class="ai-input-bar" id="ai-chat-form">
-        <input type="text" id="ai-chat-input" placeholder="Ask about trips, 5/24, or 'Add trip Tokyo 110k Amex…'" autocomplete="off" />
-        <button type="submit" class="btn btn-gold">Send</button>
+        <input type="text" id="ai-chat-input" placeholder="Chat naturally about trips, credits, 5/24…" autocomplete="off" ${isThinking ? 'disabled' : ''} />
+        <button type="submit" class="btn btn-gold" ${isThinking ? 'disabled' : ''}>Send</button>
       </form>
     `;
 
@@ -4176,6 +4474,20 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
     if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
 
     drawer.querySelector('#ai-close-btn').onclick = close;
+    drawer.querySelector('#ai-key-toggle').onclick = () => { showKeySetup = !showKeySetup; renderDrawer(); };
+    const hideBtn = drawer.querySelector('#ai-key-hide');
+    if (hideBtn) hideBtn.onclick = () => { showKeySetup = false; renderDrawer(); };
+    const saveKeyBtn = drawer.querySelector('#ai-inline-save');
+    if (saveKeyBtn) {
+      saveKeyBtn.onclick = () => {
+        const val = (drawer.querySelector('#ai-inline-key').value || '').trim();
+        RHQ.store.setGeminiKey(val);
+        showKeySetup = false;
+        U().toast(val ? 'Gemini Conversational AI connected!' : 'Gemini API key cleared (Offline Mode)');
+        renderDrawer();
+      };
+    }
+
     drawer.querySelectorAll('[data-ai-quick]').forEach((btn) => {
       btn.onclick = () => sendMessage(btn.getAttribute('data-ai-quick'));
     });
@@ -5639,12 +5951,17 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
           U().toast('Household settings saved');
         };
 
-        sheet.querySelector('#btn-wipe-data').onclick = () => {
-          if (confirm('Clear all local Rewards HQ data from this browser? Make sure you exported a backup first.')) {
-            RHQ.store.resetToEmpty();
-            closeSheet();
-            U().toast('Local data cleared');
+        let wipeArmed = false;
+        const wipeBtn = sheet.querySelector('#btn-wipe-data');
+        wipeBtn.onclick = () => {
+          if (!wipeArmed) {
+            wipeArmed = true;
+            wipeBtn.textContent = 'Tap again to confirm wipe';
+            return;
           }
+          RHQ.store.resetToEmpty();
+          closeSheet();
+          U().toast('Local data cleared');
         };
       }
     );
@@ -5672,7 +5989,6 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
   'use strict';
 
   const U = () => RHQ.utils;
-  let actionFilter = 'active'; // active | urgent | changes | done
 
   function render(container) {
     const st = RHQ.store.getState();
@@ -5686,27 +6002,27 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
             <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYmciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzE2MjAyQyIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiMwQjBGMTQiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImdvbGQiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iI0YwQ0I3QSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiNCOThBMzIiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiByeD0iMTEyIiBmaWxsPSJ1cmwoI2JnKSIvPgogIDxyZWN0IHg9IjI0IiB5PSIyNCIgd2lkdGg9IjQ2NCIgaGVpZ2h0PSI0NjQiIHJ4PSI5MiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJyZ2JhKDIxMiwxNjgsODMsMC4yOCkiIHN0cm9rZS13aWR0aD0iNiIvPgogIDxyZWN0IHg9Ijk2IiB5PSIxNDgiIHdpZHRoPSIzMjAiIGhlaWdodD0iMjE2IiByeD0iMjgiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNnb2xkKSIgc3Ryb2tlLXdpZHRoPSIxOCIvPgogIDxyZWN0IHg9Ijk2IiB5PSIyMDYiIHdpZHRoPSIzMjAiIGhlaWdodD0iMjYiIGZpbGw9InVybCgjZ29sZCkiIG9wYWNpdHk9IjAuMjgiLz4KICA8cmVjdCB4PSIxMzYiIHk9IjI2OCIgd2lkdGg9Ijc2IiBoZWlnaHQ9IjU0IiByeD0iMTAiIGZpbGw9InVybCgjZ29sZCkiLz4KICA8cGF0aCBkPSJNMjU2IDI5NiBMMzAwIDI5NiBNMjU2IDMyMCBMMzU2IDMyMCIgc3Ryb2tlPSIjRjFGNUY5IiBzdHJva2Utd2lkdGg9IjE0IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9IjAuODgiLz4KICA8Y2lyY2xlIGN4PSIzNzIiIGN5PSIxNDgiIHI9IjM2IiBmaWxsPSIjMTBCOTgxIiBzdHJva2U9IiMwQjBGMTQiIHN0cm9rZS13aWR0aD0iMTAiLz4KICA8cGF0aCBkPSJNMzU2IDE0OCBMMzY3IDE1OSBMMzg5IDEzNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjEwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KPC9zdmc+Cg==" width="38" height="38" alt="" class="brand-icon" />
             <div>
               <h1 style="margin:0;font-size:21px;">${hasVault ? 'Unlock Rewards HQ' : 'Welcome to Rewards HQ'}</h1>
-              <div class="muted" style="font-size:12.5px;">Private US &amp; UK Financial Rewards Operating System</div>
+              <div class="muted" style="font-size:12.5px;">Personal US &amp; UK Financial Rewards OS</div>
             </div>
           </div>
           ${hasVault ? `
-            <p class="muted" style="margin-bottom:14px;">Your portfolio is ready in an AES-256 encrypted vault. Enter your private passphrase once to unlock and save everything to this device (no file upload needed).</p>
+            <p class="muted" style="margin-bottom:14px;">Enter your private passphrase once to unlock and save your portfolio to this device.</p>
             <form id="onb-vault-form" class="stack-sm" autocomplete="off" style="margin-bottom:16px;">
-              <input type="password" id="onb-vault-pass" placeholder="Enter your Rewards HQ vault passphrase" required />
+              <input type="password" id="onb-vault-pass" placeholder="Passphrase" required />
               <div id="onb-vault-err" class="form-error hidden"></div>
               <button type="submit" class="btn btn-gold btn-block" id="onb-vault-btn">Unlock My Portfolio</button>
             </form>
-            <div class="faint" style="font-size:11.5px;margin-bottom:10px;">Or load manually:</div>
+            <div class="faint" style="font-size:11.5px;margin-bottom:8px;">Or start fresh / import manually:</div>
           ` : `
-            <p class="muted">No personal financial data is embedded in the deployed source files. Import your private backup JSON (or pull from your private GitHub Gist) to load your portfolio securely onto this device.</p>
+            <p class="muted">Import your private backup JSON or start fresh by adding your cards from our 77-card US &amp; UK catalog.</p>
           `}
           <div class="row-wrap" style="margin-top:${hasVault ? '6px' : '16px'};">
             <label class="btn ${hasVault ? 'btn-sm btn-subtle' : 'btn-gold'}" style="cursor:pointer;">
               Import Backup JSON
               <input type="file" id="onb-import-file" accept=".json" class="hidden" />
             </label>
-            <button class="btn ${hasVault ? 'btn-sm btn-subtle' : ''}" id="onb-open-settings">Configure Private Sync</button>
             <button class="btn ${hasVault ? 'btn-sm' : ''} btn-subtle" id="onb-add-card">Start Fresh (+ Add Card)</button>
+            <button class="btn ${hasVault ? 'btn-sm' : ''} btn-subtle" id="onb-open-settings">Sync Settings</button>
           </div>
         </div>
       `;
@@ -5719,10 +6035,10 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
           e.preventDefault();
           vErr.classList.add('hidden');
           vBtn.disabled = true;
-          vBtn.textContent = 'Decrypting…';
+          vBtn.textContent = 'Unlocking…';
           try {
             await RHQ.store.unlockEncryptedVault(vInp.value.trim());
-            U().toast('Portfolio unlocked and saved on this device!');
+            U().toast('Portfolio unlocked!');
           } catch (_) {
             vErr.textContent = 'Incorrect passphrase. Please try again.';
             vErr.classList.remove('hidden');
@@ -5744,7 +6060,7 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
               data = await RHQ.store.decryptBackup(parsed, pass || '');
             }
             RHQ.store.replaceAllState(data, `Imported private backup (${file.name})`);
-            U().toast('Private portfolio loaded!');
+            U().toast('Portfolio loaded!');
           } catch (err) {
             U().toast('Import failed: ' + err.message);
           }
@@ -5766,238 +6082,223 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
     const curMonth = now.getMonth() + 1;
     const curYear = now.getFullYear();
     const curMonthPerks = st.perks.filter((p) => p.year === curYear && p.month === curMonth);
+    const curUnusedPerks = curMonthPerks.filter((p) => p.status === 'unused');
     const nextMoDate = new Date(curYear, curMonth, 1);
     const nextMoPreview = RHQ.engine.previewMonthChecklist(st, nextMoDate.getFullYear(), nextMoDate.getMonth() + 1);
     const pendingBanks = st.bankBonuses.filter((b) => b.status === 'pending' || b.status === 'maintenance_required');
+    const unappliedChanges = (st.benefitChanges || []).filter((c) => !c.applied);
 
-    // Upcoming annual fees (next 90 days)
     const upcomingFees = st.cards.filter((c) => {
       if (c.status !== 'open' || !c.annualFee || c.annualFee <= 0) return false;
       const p = U().parseYearMonth(c.openedDate);
       if (!p) return false;
       const diff = (p.month - curMonth + 12) % 12;
       return diff <= 3 && !(p.year === curYear && p.month >= curMonth);
-    }).sort((a, b) => {
-      const da = ((U().parseYearMonth(a.openedDate).month - curMonth + 12) % 12);
-      const db = ((U().parseYearMonth(b.openedDate).month - curMonth + 12) % 12);
-      return da - db;
     });
 
-    const filteredActions = actions.filter((a) => {
-      const isDone = a.status === 'completed' || a.status === 'dismissed';
-      if (actionFilter === 'active') return !isDone;
-      if (actionFilter === 'urgent') return !isDone && (a.priority === 'urgent' || a.priority === 'high');
-      if (actionFilter === 'changes') return a.category === 'Benefit Change';
-      if (actionFilter === 'done') return isDone;
-      return true;
-    });
-
-    const activeCount = actions.filter((a) => a.status !== 'completed' && a.status !== 'dismissed').length;
-    const urgentCount = actions.filter((a) => a.status !== 'completed' && a.status !== 'dismissed' && a.priority === 'urgent').length;
-
-    const feedStatusLabel = st.appMeta.lastExternalFetchStatus === 'success'
-      ? '<span class="badge badge-pos">Live Feed Connected</span>'
-      : (st.appMeta.lastExternalFetchStatus === 'error'
-        ? '<span class="badge badge-neg">External Feed Error (Local Scan Only)</span>'
-        : '<span class="badge">Local Engine · External Feed Not Configured</span>');
+    const activeActions = actions.filter((a) => a.status !== 'completed' && a.status !== 'dismissed');
 
     container.innerHTML = `
-      <div class="page-header">
+      <div class="page-header" style="margin-bottom:12px;">
         <div>
-          <h1>Action Center</h1>
-          <p class="page-sub">Last intelligence refresh: <strong>${U().esc(U().fmtDateTime(st.appMeta.lastIntelligenceRefresh))}</strong> · ${feedStatusLabel}</p>
+          <h1>Today</h1>
+          <p class="page-sub">${U().MONTHS[curMonth]} ${curYear} · ${curUnusedPerks.length} credits left this month · ${pendingBanks.length} bank tasks</p>
         </div>
-        <div class="row-wrap">
-          <button class="btn btn-sm btn-gold" id="home-btn-refresh">Refresh Intelligence</button>
-          <button class="btn btn-sm" id="home-btn-log-change">+ Benefit Change</button>
-        </div>
+        <button class="btn btn-sm btn-subtle" id="home-btn-log-change">+ Card Change</button>
       </div>
 
-      <!-- KPI Summary Strip -->
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <span class="kpi-label">Action Items</span>
-          <span class="kpi-value ${urgentCount > 0 ? 'warn' : 'pos'}">${activeCount}</span>
-          <span class="kpi-meta">${urgentCount} urgent · ${auditIssues.length} audit flags</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">2026 Cash Perks</span>
-          <span class="kpi-value pos">${U().fmtMoney(analytics.perksRedeemedCash)}</span>
-          <span class="kpi-meta">${analytics.perksUtilizationPct}% utilized · ${U().fmtMoney(analytics.perksExpiredUnused)} unused/exp</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Bank Bonuses</span>
-          <span class="kpi-value pos">${U().fmtMoney(analytics.bankCompletedTotalUsd)}</span>
-          <span class="kpi-meta">${U().fmtMoney(analytics.bankPendingUsd)} pending (${pendingBanks.length} active)</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Lifetime Points</span>
-          <span class="kpi-value accent">${U().fmtCompactPts(analytics.totalPoints)}</span>
-          <span class="kpi-meta">${U().fmtNum(analytics.totalPoints)} calc vs 4.41M rep</span>
-        </div>
+      <!-- Calm 3-Stat Glance Strip -->
+      <div class="hero-strip">
+        <button class="hero-stat" data-go="perks">
+          <div class="hero-stat-label">2026 Perks</div>
+          <div class="hero-stat-val pos">${U().fmtMoney(analytics.perksRedeemedCash)}</div>
+        </button>
+        <button class="hero-stat" data-go="banks">
+          <div class="hero-stat-label">Bank Bonuses</div>
+          <div class="hero-stat-val pos">${U().fmtMoney(analytics.bankCompletedTotalUsd)}</div>
+        </button>
+        <button class="hero-stat" data-go="analytics">
+          <div class="hero-stat-label">Points</div>
+          <div class="hero-stat-val accent">${U().fmtCompactPts(analytics.totalPoints)}</div>
+        </button>
       </div>
 
-      <!-- P1 & P2 Chase 5/24 Eligibility Strip -->
-      <div class="grid-2" style="margin-bottom:14px;">
-        ${render524Card(p1)}
-        ${render524Card(p2)}
+      <!-- Compact P1 & P2 5/24 Pills -->
+      <div class="pill-strip">
+        <button class="status-pill-btn" data-go="portfolio:cards">
+          <span><strong>${U().esc(p1.owner)}</strong> <span class="muted">5/24</span></span>
+          <span class="badge ${p1.primaryCount < 5 ? 'badge-pos' : 'badge-warn'}">${p1.primaryCount}/24 · ${p1.eligiblePrimaryNow ? 'Open' : U().fmtYearMonth(p1.nextUnder5PrimaryYm)}</span>
+        </button>
+        <button class="status-pill-btn" data-go="portfolio:cards">
+          <span><strong>${U().esc(p2.owner)}</strong> <span class="muted">5/24</span></span>
+          <span class="badge ${p2.primaryCount < 5 ? 'badge-pos' : 'badge-warn'}">${p2.primaryCount}/24 · ${p2.eligiblePrimaryNow ? 'Open' : U().fmtYearMonth(p2.nextUnder5PrimaryYm)}</span>
+        </button>
       </div>
 
-      <!-- Relevant Updates & Action Center -->
-      <section class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Relevant Updates &amp; Deadlines</h2>
-            <div class="card-sub">Interconnected updates across perks, banks, fees &amp; eligibility</div>
+      ${unappliedChanges.length ? `
+        <section class="card" style="margin-bottom:12px;border-color:rgba(212,168,83,0.4);">
+          <div class="card-header" style="margin-bottom:6px;">
+            <h2 class="card-title">Pending Card Benefit Changes (${unappliedChanges.length})</h2>
           </div>
-        </div>
-        <div class="tabs-scroll" style="margin-bottom:10px;">
-          <button class="tab-pill ${actionFilter === 'active' ? 'active' : ''}" data-af="active">Active (${activeCount})</button>
-          <button class="tab-pill ${actionFilter === 'urgent' ? 'active' : ''}" data-af="urgent">Urgent &amp; High (${actions.filter((a) => a.status !== 'completed' && a.status !== 'dismissed' && (a.priority === 'urgent' || a.priority === 'high')).length})</button>
-          <button class="tab-pill ${actionFilter === 'changes' ? 'active' : ''}" data-af="changes">Benefit Changes (${st.benefitChanges.length})</button>
-          <button class="tab-pill ${actionFilter === 'done' ? 'active' : ''}" data-af="done">Completed / Dismissed</button>
-        </div>
-
-        ${filteredActions.length === 0 ? `<div class="muted" style="padding:14px 2px;">No items in this filter. ${actionFilter === 'changes' ? 'Use "+ Benefit Change" above to log a verified issuer credit addition, removal, or fee change and propagate it to trackers.' : ''}</div>` :
-          filteredActions.map((it) => renderActionItem(it, st)).join('')}
-      </section>
-
-      <!-- Current Month Credits + Pending Bank Bonuses -->
-      <div class="grid-2" style="margin-top:12px;">
-        <section class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">${U().MONTHS[curMonth]} ${curYear} Credits</h2>
-              <div class="card-sub">${curMonthPerks.filter((p) => p.status === 'used').length}/${curMonthPerks.length} redeemed · Next 1st (${U().MONTHS_SHORT[nextMoPreview.month]} ${nextMoPreview.year}): ${nextMoPreview.items.length} credits (${U().fmtMoney(nextMoPreview.totalCash)})</div>
-            </div>
-            <div class="row" style="gap:5px;">
-              ${nextMoPreview.missingCount > 0 ? `<button class="btn btn-xs btn-gold" id="home-gen-next-mo">Prep ${U().MONTHS_SHORT[nextMoPreview.month]} 1st</button>` : ''}
-              <button class="btn btn-xs" data-go="perks">All Perks →</button>
-            </div>
-          </div>
-          ${curMonthPerks.length === 0 ? '<div class="muted">No credits logged for this month yet.</div>' :
-            curMonthPerks.map((p) => `
-              <div class="item-row">
-                <button class="check-btn ${p.status === 'used' ? 'checked' : (p.status === 'partial' ? 'partial' : '')}" data-toggle-perk="${p.id}" aria-label="Toggle ${U().esc(p.name)}">
-                  ${p.status === 'used' ? '✓' : (p.status === 'partial' ? '–' : '')}
-                </button>
-                <div class="item-body">
-                  <div class="item-title ${p.status === 'used' ? 'done' : ''}">${U().esc(p.name)}</div>
-                  <div class="item-meta"><span>${U().esc(p.card)}</span><span>· ${U().esc(p.owner)}</span></div>
-                </div>
-                <div class="item-right">
-                  <span class="amount ${p.status === 'used' ? 'pos' : 'warn'}">${U().fmtMoney(p.amount)}</span>
-                  <button class="btn btn-xs btn-subtle" data-edit-perk="${p.id}">Edit</button>
-                </div>
-              </div>
-            `).join('')}
-        </section>
-
-        <section class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Pending Bank Bonuses &amp; Maintenance</h2>
-              <div class="card-sub">${pendingBanks.length} account(s) needing attention</div>
-            </div>
-            <button class="btn btn-xs" data-go="banks">All Banks →</button>
-          </div>
-          ${pendingBanks.length === 0 ? '<div class="muted">All bank bonuses complete!</div>' :
-            pendingBanks.map((b) => {
-              const rem = (b.requirements || []).filter((r) => !r.done);
-              return `
-                <div class="item-row">
-                  <div class="item-body">
-                    <div class="row-wrap">
-                      <span class="item-title">${U().esc(b.bank)}</span>
-                      <span class="badge ${b.status === 'maintenance_required' ? 'badge-neg' : 'badge-warn'}">${b.status === 'maintenance_required' ? 'Maintenance' : 'Pending'}</span>
-                      <span class="badge">${U().esc(b.country)}</span>
-                    </div>
-                    <div class="item-meta">
-                      ${rem.map((r) => `<span>• ${U().esc(r.text)}</span>`).join('')}
-                    </div>
-                  </div>
-                  <div class="item-right">
-                    <span class="amount accent">${b.isApproxUsd ? '~' : ''}${U().fmtMoney(b.reportedUsdValue)}</span>
-                    <button class="btn btn-xs btn-subtle" data-edit-bank="${b.id}">Edit</button>
-                  </div>
-                </div>`;
-            }).join('')}
-        </section>
-      </div>
-
-      <!-- Upcoming Annual Fees & Data Integrity -->
-      <div class="grid-2" style="margin-top:12px;">
-        <section class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Upcoming Annual Fees (Next 90 Days)</h2>
-              <div class="card-sub">Review profitability &amp; request retention offers</div>
-            </div>
-            <button class="btn btn-xs" data-go="portfolio:retention">Retention →</button>
-          </div>
-          ${upcomingFees.length === 0 ? '<div class="muted">No paid annual fees posting in the next 90 days.</div>' :
-            upcomingFees.map((c) => {
-              const p = U().parseYearMonth(c.openedDate);
-              return `
-                <div class="item-row">
-                  <div class="item-body">
-                    <div class="item-title">${U().esc(c.name)}</div>
-                    <div class="item-meta"><span>${U().esc(c.owner)}</span><span>· Posts ~${U().MONTHS_SHORT[p.month]}</span><span>· Opened ${U().fmtYearMonth(c.openedDate)}</span></div>
-                  </div>
-                  <div class="item-right">
-                    <span class="amount neg">${U().fmtMoney(c.annualFee, c.feeCurrency)}</span>
-                    <button class="btn btn-xs btn-subtle" data-go="portfolio:profitability">Analyze</button>
-                  </div>
-                </div>`;
-            }).join('')}
-        </section>
-
-        <section class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Data Integrity &amp; Discrepancy Audit</h2>
-              <div class="card-sub">${auditIssues.length} flagged item(s) — original records preserved</div>
-            </div>
-          </div>
-          <div class="stack-sm" style="max-height:280px;overflow-y:auto;">
-            ${auditIssues.slice(0, 12).map((iss) => `
-              <div class="notice ${iss.severity === 'high' ? 'notice-neg' : 'notice-warn'}" style="padding:8px 10px;">
-                <div class="row-between">
-                  <strong style="font-size:12.5px;">${U().esc(iss.title)}</strong>
-                  <span class="badge">${U().esc(iss.category)}</span>
-                </div>
-                <div class="muted" style="font-size:11.5px;margin-top:3px;">${U().esc(iss.detail)}</div>
-              </div>
-            `).join('')}
-          </div>
-        </section>
-      </div>
-
-      <!-- Audit Trail & Reversible Changes -->
-      <section class="card" style="margin-top:12px;">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Recent Activity &amp; Audit History</h2>
-            <div class="card-sub">Every edit and benefit-change mutation is logged; verified benefit updates are reversible</div>
-          </div>
-        </div>
-        ${st.auditLog.slice(0, 8).map((ev) => {
-          const ch = ev.changeId ? st.benefitChanges.find((c) => c.id === ev.changeId) : null;
-          const canRevert = ch && ch.applied && ch.snapshotBefore;
-          return `
+          ${unappliedChanges.map((ch) => `
             <div class="item-row">
               <div class="item-body">
-                <div class="item-title">${U().esc(ev.title)}</div>
-                <div class="item-meta"><span>${U().fmtDateTime(ev.timestamp)}</span><span>· ${U().esc(ev.details || '')}</span></div>
+                <div class="item-title">${U().esc(ch.title)}</div>
+                <div class="item-meta"><span>${U().esc(ch.cardName)} · Eff. ${U().esc(ch.effectiveDate || 'Now')}</span></div>
               </div>
-              ${canRevert ? `<button class="btn btn-xs btn-danger" data-revert-bc="${ch.id}">Revert Change</button>` : ''}
-            </div>`;
-        }).join('')}
+              <button class="btn btn-xs btn-gold" data-apply-bc="${ch.id}">Apply</button>
+            </div>
+          `).join('')}
+        </section>
+      ` : ''}
+
+      <!-- Primary Focused Card: This Month's Credits Checklist -->
+      <section class="card" style="margin-bottom:12px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">${U().MONTHS[curMonth]} Credits</h2>
+            <div class="card-sub">${curMonthPerks.length - curUnusedPerks.length} of ${curMonthPerks.length} used</div>
+          </div>
+          <div class="row" style="gap:6px;">
+            ${nextMoPreview.missingCount > 0 ? `<button class="btn btn-xs btn-gold" id="home-gen-next-mo">Prep ${U().MONTHS_SHORT[nextMoPreview.month]} 1st</button>` : ''}
+            <button class="btn btn-xs btn-subtle" data-go="perks">All →</button>
+          </div>
+        </div>
+        ${curMonthPerks.length === 0 ? '<div class="muted">No credits logged for this month yet.</div>' :
+          curMonthPerks.slice().sort((a, b) => (a.status === 'used' ? 1 : 0) - (b.status === 'used' ? 1 : 0)).map((p) => `
+            <div class="item-row tap-row" data-row-edit-perk="${p.id}">
+              <button class="check-btn ${p.status === 'used' ? 'checked' : (p.status === 'partial' ? 'partial' : '')}" data-toggle-perk="${p.id}" aria-label="Toggle ${U().esc(p.name)}">
+                ${p.status === 'used' ? '✓' : (p.status === 'partial' ? '–' : '')}
+              </button>
+              <div class="item-body">
+                <div class="item-title ${p.status === 'used' ? 'done' : ''}">${U().esc(p.name)}</div>
+                <div class="faint" style="font-size:11.5px;">${U().esc(p.card)}${p.trip ? ' · ' + U().esc(p.trip) : ''}</div>
+              </div>
+              <span class="amount ${p.status === 'used' ? 'muted' : 'warn'}" style="font-weight:650;">${U().fmtMoney(p.amount)}</span>
+            </div>
+          `).join('')}
       </section>
+
+      <!-- Focused Card: Active Bank Bonus Tasks -->
+      <section class="card" style="margin-bottom:12px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Bank Bonus Tasks</h2>
+            <div class="card-sub">${U().fmtMoney(analytics.bankPendingUsd)} pending across ${pendingBanks.length} accounts</div>
+          </div>
+          <button class="btn btn-xs btn-subtle" data-go="banks">All →</button>
+        </div>
+        ${pendingBanks.length === 0 ? '<div class="muted">All bank bonus tasks complete!</div>' :
+          pendingBanks.map((b) => {
+            const rem = (b.requirements || []).filter((r) => !r.done);
+            const nextStep = rem[0] ? rem[0].text : 'Confirm payout';
+            return `
+              <div class="item-row tap-row" data-edit-bank="${b.id}">
+                <div class="item-body">
+                  <div class="row-wrap" style="gap:6px;">
+                    <span class="item-title">${U().esc(b.bank)}</span>
+                    ${b.status === 'maintenance_required' ? '<span class="badge badge-neg">Keep Open</span>' : ''}
+                  </div>
+                  <div class="muted" style="font-size:12px;margin-top:2px;">${U().esc(nextStep)}${rem.length > 1 ? ` (+${rem.length - 1} more)` : ''}</div>
+                </div>
+                <span class="amount accent" style="font-weight:650;">${b.isApproxUsd ? '~' : ''}${U().fmtMoney(b.reportedUsdValue)}</span>
+              </div>`;
+          }).join('')}
+      </section>
+
+      <!-- Everything Else Neatly Collapsed (Zero Visual Overload!) -->
+      <div class="stack-sm">
+        <details class="accordion">
+          <summary>
+            <span><strong>Upcoming Annual Fees</strong> <span class="muted">(${upcomingFees.length})</span></span>
+            <span class="faint" style="font-size:12px;">Expand ▾</span>
+          </summary>
+          <div class="accordion-body">
+            ${upcomingFees.length === 0 ? '<div class="muted">No annual fees due in the next 90 days.</div>' :
+              upcomingFees.map((c) => {
+                const p = U().parseYearMonth(c.openedDate);
+                return `
+                  <div class="item-row">
+                    <div class="item-body">
+                      <div class="item-title">${U().esc(c.name)}</div>
+                      <div class="faint" style="font-size:11.5px;">${U().esc(c.owner)} · ~${U().MONTHS_SHORT[p.month]}</div>
+                    </div>
+                    <span class="amount neg" style="font-weight:650;">${U().fmtMoney(c.annualFee, c.feeCurrency)}</span>
+                  </div>`;
+              }).join('')}
+          </div>
+        </details>
+
+        <details class="accordion">
+          <summary>
+            <span><strong>Full Action Feed &amp; Updates</strong> <span class="muted">(${activeActions.length})</span></span>
+            <span class="faint" style="font-size:12px;">Expand ▾</span>
+          </summary>
+          <div class="accordion-body">
+            <div class="row-between" style="margin-bottom:10px;">
+              <span class="faint" style="font-size:11.5px;">Last scan: ${U().fmtDateTime(st.appMeta.lastIntelligenceRefresh)}</span>
+              <button class="btn btn-xs btn-gold" id="home-btn-refresh">Refresh Scan</button>
+            </div>
+            ${activeActions.map((it) => `
+              <div class="item-row">
+                <div class="item-body">
+                  <div class="item-title">${U().esc(it.what)}</div>
+                  <div class="muted" style="font-size:12px;margin-top:2px;">${U().esc(it.why)}</div>
+                  <div class="faint" style="font-size:11px;margin-top:3px;">${U().esc(it.deadline)} · ${U().esc(it.source)}</div>
+                </div>
+                <select style="width:auto;padding:4px 6px;font-size:11.5px;" data-action-status="${U().esc(it.id)}" aria-label="Status">
+                  ${['new', 'investigating', 'action_required', 'completed', 'dismissed'].map((s) =>
+                    `<option value="${s}" ${it.status === s ? 'selected' : ''}>${s.replace('_', ' ')}</option>`
+                  ).join('')}
+                </select>
+              </div>
+            `).join('')}
+          </div>
+        </details>
+
+        <details class="accordion">
+          <summary>
+            <span><strong>Data Audit &amp; Discrepancies</strong> <span class="muted">(${auditIssues.length})</span></span>
+            <span class="faint" style="font-size:12px;">Expand ▾</span>
+          </summary>
+          <div class="accordion-body">
+            <div class="stack-sm">
+              ${auditIssues.map((iss) => `
+                <div class="notice" style="padding:8px 10px;">
+                  <strong style="font-size:12.5px;">${U().esc(iss.title)}</strong>
+                  <div class="muted" style="font-size:11.5px;margin-top:2px;">${U().esc(iss.detail)}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </details>
+
+        <details class="accordion">
+          <summary>
+            <span><strong>Recent Activity &amp; Undo</strong> <span class="muted">(${st.auditLog.length})</span></span>
+            <span class="faint" style="font-size:12px;">Expand ▾</span>
+          </summary>
+          <div class="accordion-body">
+            ${st.auditLog.slice(0, 10).map((ev) => {
+              const ch = ev.changeId ? st.benefitChanges.find((c) => c.id === ev.changeId) : null;
+              const canRevert = ch && ch.applied && ch.snapshotBefore;
+              return `
+                <div class="item-row">
+                  <div class="item-body">
+                    <div class="item-title" style="font-size:13px;">${U().esc(ev.title)}</div>
+                    <div class="faint" style="font-size:11px;">${U().fmtDateTime(ev.timestamp)}</div>
+                  </div>
+                  ${canRevert ? `<button class="btn btn-xs btn-danger" data-revert-bc="${ch.id}">Revert</button>` : ''}
+                </div>`;
+            }).join('')}
+          </div>
+        </details>
+      </div>
     `;
 
     // Wire events
-    container.querySelector('#home-btn-refresh').onclick = () => RHQ.app.runRefresh();
+    const refBtn = container.querySelector('#home-btn-refresh');
+    if (refBtn) refBtn.onclick = () => RHQ.app.runRefresh();
     container.querySelector('#home-btn-log-change').onclick = () => RHQ.modals.openBenefitChangeModal();
     const genNextBtn = container.querySelector('#home-gen-next-mo');
     if (genNextBtn) {
@@ -6006,99 +6307,41 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
         U().toast(`Generated ${added} credit(s) for ${U().MONTHS[nextMoPreview.month]} 1, ${nextMoPreview.year}`);
       };
     }
-    container.querySelectorAll('[data-af]').forEach((btn) => {
-      btn.onclick = () => { actionFilter = btn.getAttribute('data-af'); render(container); };
-    });
     container.querySelectorAll('[data-go]').forEach((btn) => {
       btn.onclick = () => RHQ.app.navigate(btn.getAttribute('data-go'));
     });
     container.querySelectorAll('[data-toggle-perk]').forEach((btn) => {
-      btn.onclick = () => togglePerkQuick(btn.getAttribute('data-toggle-perk'));
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        togglePerkQuick(btn.getAttribute('data-toggle-perk'));
+      };
     });
-    container.querySelectorAll('[data-edit-perk]').forEach((btn) => {
-      btn.onclick = () => RHQ.modals.openPerkModal(btn.getAttribute('data-edit-perk'));
+    container.querySelectorAll('[data-row-edit-perk]').forEach((row) => {
+      row.onclick = () => RHQ.modals.openPerkModal(row.getAttribute('data-row-edit-perk'));
     });
-    container.querySelectorAll('[data-edit-bank]').forEach((btn) => {
-      btn.onclick = () => RHQ.modals.openBankModal(btn.getAttribute('data-edit-bank'));
+    container.querySelectorAll('[data-edit-bank]').forEach((row) => {
+      row.onclick = () => RHQ.modals.openBankModal(row.getAttribute('data-edit-bank'));
     });
     container.querySelectorAll('[data-action-status]').forEach((sel) => {
       sel.onchange = () => {
-        const id = sel.getAttribute('data-action-status');
-        const val = sel.value;
-        RHQ.store.commit((s) => { s.actionStatuses[id] = val; });
-        U().toast('Action status updated: ' + val.replace('_', ' '));
+        RHQ.store.commit((s) => { s.actionStatuses[sel.getAttribute('data-action-status')] = sel.value; });
+        U().toast('Updated');
       };
     });
     container.querySelectorAll('[data-apply-bc]').forEach((btn) => {
       btn.onclick = () => {
-        const id = btn.getAttribute('data-apply-bc');
-        if (RHQ.store.applyBenefitChange(id)) {
-          U().toast('Applied verified change to trackers & profitability (reversible in Audit Log)');
+        if (RHQ.store.applyBenefitChange(btn.getAttribute('data-apply-bc'))) {
+          U().toast('Applied update to blueprint & trackers (reversible)');
         }
       };
     });
     container.querySelectorAll('[data-revert-bc]').forEach((btn) => {
       btn.onclick = () => {
-        const id = btn.getAttribute('data-revert-bc');
-        if (RHQ.store.revertBenefitChange(id)) {
-          U().toast('Reverted benefit change and restored previous snapshot');
+        if (RHQ.store.revertBenefitChange(btn.getAttribute('data-revert-bc'))) {
+          U().toast('Reverted change');
         }
       };
     });
-  }
-
-  function render524Card(e) {
-    const badgeCls = e.primaryCount < 5 ? 'badge-pos' : 'badge-warn';
-    const prefLabels = e.preferredMonths.map((m) => U().MONTHS_SHORT[m]).join(' & ');
-    return `
-      <div class="card card-compact">
-        <div class="row-between" style="margin-bottom:6px;">
-          <div>
-            <span class="card-title">${U().esc(e.owner)} — Chase 5/24</span>
-            <span class="badge ${badgeCls}" style="margin-left:6px;">${e.primaryCount}/24 Primary${e.auCount ? ` (${e.totalWithAU}/24 w/ AU)` : ''}</span>
-          </div>
-          <button class="btn btn-xs btn-subtle" data-go="portfolio:cards">Timeline</button>
-        </div>
-        <div class="muted" style="font-size:12px;">
-          ${e.eligiblePrimaryNow
-            ? `Under 5/24 on primary accounts (estimated; approval not guaranteed).`
-            : `Drops under 5/24 (primary): <strong style="color:var(--text);">${U().fmtYearMonth(e.nextUnder5PrimaryYm)}</strong>${e.auCount && e.nextUnder5AllYm !== e.nextUnder5PrimaryYm ? ` · Incl. AU: ${U().fmtYearMonth(e.nextUnder5AllYm)}` : ''}.`}
-          <div class="faint" style="margin-top:3px;">Preferred app windows: ${prefLabels} (Next: ${U().fmtYearMonth(e.nextPreferredYm)})</div>
-        </div>
-      </div>`;
-  }
-
-  function renderActionItem(it, st) {
-    const prioBadge = it.priority === 'urgent' ? 'badge-neg' : (it.priority === 'high' ? 'badge-warn' : 'badge-info');
-    const srcBadge = it.sourceType === 'verified' ? 'badge-pos' : (it.sourceType === 'rumor' ? 'badge-neg' : 'badge-warn');
-    const srcLabel = it.sourceType === 'verified' ? 'Verified' : (it.sourceType === 'rumor' ? 'Rumor / Unverified' : (it.sourceType === 'targeted' ? 'Targeted Offer' : 'Estimated'));
-    const bc = it.benefitChangeId ? st.benefitChanges.find((c) => c.id === it.benefitChangeId) : null;
-
-    return `
-      <div class="action-item">
-        <div class="action-top">
-          <div class="action-title">${U().esc(it.what)}</div>
-          <span class="badge ${prioBadge}">${U().esc(it.category)}</span>
-        </div>
-        <div class="action-desc">${U().esc(it.why)}</div>
-        <div class="action-meta">
-          <span><strong>Affected:</strong> ${U().esc(it.affected)}</span>
-          <span><strong>Impact:</strong> ${U().esc(it.impact)}</span>
-          <span><strong>Deadline:</strong> ${U().esc(it.deadline)}</span>
-          <span><strong>Action:</strong> ${U().esc(it.action)}</span>
-          <span><strong>Source:</strong> ${U().esc(it.source)} <span class="badge ${srcBadge}">${srcLabel}</span></span>
-          <span><strong>Verified:</strong> ${U().esc(it.verifiedDate)}</span>
-        </div>
-        <div class="action-controls">
-          <select style="width:auto;padding:4px 8px;font-size:12px;" data-action-status="${U().esc(it.id)}" aria-label="Status">
-            ${['new', 'investigating', 'action_required', 'completed', 'dismissed'].map((s) =>
-              `<option value="${s}" ${it.status === s ? 'selected' : ''}>${s.replace('_', ' ')}</option>`
-            ).join('')}
-          </select>
-          ${bc && !bc.applied ? `<button class="btn btn-xs btn-gold" data-apply-bc="${bc.id}">${bc.verification === 'verified' ? 'Apply to Trackers (Reversible)' : 'Override & Apply'}</button>` : ''}
-          ${it.route && it.route !== 'home' ? `<button class="btn btn-xs btn-subtle" data-go="${U().esc(it.route)}">Open Module →</button>` : ''}
-        </div>
-      </div>`;
   }
 
   function togglePerkQuick(perkId) {
@@ -6112,7 +6355,7 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
         p.status = 'used';
         p.redeemed = p.amount;
       }
-    }, { type: 'toggle_perk', title: 'Toggled credit redemption status', details: perkId });
+    }, { type: 'toggle_perk', title: 'Toggled credit status', details: perkId });
   }
 
   RHQ.views = RHQ.views || {};
@@ -6126,7 +6369,7 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
   const U = () => RHQ.utils;
   const nextMonthDate = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1);
   let filter = {
-    year: '2026', owner: 'all', issuer: 'all', status: 'all', query: '', viewMode: 'months',
+    year: '2026', owner: 'all', issuer: 'all', status: 'all', query: '', viewMode: 'months', showFilters: false,
     previewYm: `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`
   };
 
@@ -6168,44 +6411,25 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h1>Credit Card Perks Tracker</h1>
-          <p class="page-sub">Track yearly rolling &amp; monthly credits, partial redemptions, and which trips they funded</p>
+          <h1>Perks</h1>
+          <p class="page-sub">${U().fmtMoney(totalRedeemed)} used (${utilPct}%) · ${U().fmtMoney(activeUnused)} left active</p>
         </div>
-        <button class="btn btn-sm btn-gold" id="perks-add-btn">+ Add Credit</button>
-      </div>
-
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <span class="kpi-label">Realized Value</span>
-          <span class="kpi-value pos">${U().fmtMoney(totalRedeemed)}</span>
-          <span class="kpi-meta">of ${U().fmtMoney(totalAvail)} (${utilPct}% utilized)</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Active Unused</span>
-          <span class="kpi-value warn">${U().fmtMoney(activeUnused)}</span>
-          <span class="kpi-meta">${filtered.filter((p) => p.status === 'unused').length} active perk(s)</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Expired / Missed</span>
-          <span class="kpi-value neg">${U().fmtMoney(expiredVal)}</span>
-          <span class="kpi-meta">Historical unchecked items</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Trips Funded</span>
-          <span class="kpi-value accent">${Object.keys(tripMap).length}</span>
-          <span class="kpi-meta">${filtered.filter((p) => p.trip).length} credits tagged to trips</span>
+        <div class="row" style="gap:6px;">
+          ${filter.viewMode !== 'blueprint' ? `<button class="btn btn-sm btn-subtle" id="pk-toggle-filters">${filter.showFilters ? 'Hide Filters' : 'Filter'}</button>` : ''}
+          <button class="btn btn-sm btn-gold" id="perks-add-btn">+ Add</button>
         </div>
       </div>
 
       <div class="tabs-scroll">
-        <button class="tab-pill ${filter.viewMode === 'months' ? 'active' : ''}" data-vm="months">Monthly &amp; Rolling</button>
-        <button class="tab-pill ${filter.viewMode === 'blueprint' ? 'active' : ''}" data-vm="blueprint">1st-of-Month Blueprint (${(st.recurringRules || []).filter((r) => r.status === 'active').length})</button>
-        <button class="tab-pill ${filter.viewMode === 'trips' ? 'active' : ''}" data-vm="trips">By Trip / Usage (${Object.keys(tripMap).length})</button>
+        <button class="tab-pill ${filter.viewMode === 'months' ? 'active' : ''}" data-vm="months">Checklist</button>
+        <button class="tab-pill ${filter.viewMode === 'blueprint' ? 'active' : ''}" data-vm="blueprint">1st of Month (${(st.recurringRules || []).filter((r) => r.status === 'active').length})</button>
+        <button class="tab-pill ${filter.viewMode === 'trips' ? 'active' : ''}" data-vm="trips">By Trip (${Object.keys(tripMap).length})</button>
       </div>
 
       ${filter.viewMode === 'blueprint' ? renderBlueprintView(st) : `
+      ${filter.showFilters || filter.query || filter.owner !== 'all' || filter.issuer !== 'all' || filter.status !== 'all' ? `
       <div class="filter-bar">
-        <input type="text" id="pk-q" value="${U().esc(filter.query)}" placeholder="Search credit, card, trip, note…" />
+        <input type="text" id="pk-q" value="${U().esc(filter.query)}" placeholder="Search credit, card, trip…" />
         <select id="pk-yr">
           <option value="all" ${filter.year === 'all' ? 'selected' : ''}>All Years</option>
           ${years.map((y) => `<option value="${y}" ${filter.year === y ? 'selected' : ''}>${y}</option>`).join('')}
@@ -6221,18 +6445,20 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
         </select>
         <select id="pk-status">
           <option value="all" ${filter.status === 'all' ? 'selected' : ''}>All Statuses</option>
-          <option value="unused" ${filter.status === 'unused' ? 'selected' : ''}>Unused (Active)</option>
+          <option value="unused" ${filter.status === 'unused' ? 'selected' : ''}>Unused</option>
           <option value="used" ${filter.status === 'used' ? 'selected' : ''}>Used</option>
           <option value="partial" ${filter.status === 'partial' ? 'selected' : ''}>Partial</option>
           <option value="expired" ${filter.status === 'expired' ? 'selected' : ''}>Expired</option>
         </select>
-      </div>
+      </div>` : ''}
 
       ${filter.viewMode === 'trips' ? renderTripsView(tripMap) : renderMonthsView(filtered, st, curMonth)}
       `}
     `;
 
     container.querySelector('#perks-add-btn').onclick = () => RHQ.modals.openPerkModal();
+    const fToggle = container.querySelector('#pk-toggle-filters');
+    if (fToggle) fToggle.onclick = () => { filter.showFilters = !filter.showFilters; render(container); };
     container.querySelectorAll('[data-vm]').forEach((b) => {
       b.onclick = () => { filter.viewMode = b.getAttribute('data-vm'); render(container); };
     });
@@ -6273,14 +6499,20 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
       return;
     }
 
-    container.querySelector('#pk-q').oninput = (e) => { filter.query = e.target.value; render(container); };
-    container.querySelector('#pk-yr').onchange = (e) => { filter.year = e.target.value; render(container); };
-    container.querySelector('#pk-owner').onchange = (e) => { filter.owner = e.target.value; render(container); };
-    container.querySelector('#pk-issuer').onchange = (e) => { filter.issuer = e.target.value; render(container); };
-    container.querySelector('#pk-status').onchange = (e) => { filter.status = e.target.value; render(container); };
+    const pkQ = container.querySelector('#pk-q');
+    if (pkQ) pkQ.oninput = (e) => { filter.query = e.target.value; render(container); };
+    const pkYr = container.querySelector('#pk-yr');
+    if (pkYr) pkYr.onchange = (e) => { filter.year = e.target.value; render(container); };
+    const pkOw = container.querySelector('#pk-owner');
+    if (pkOw) pkOw.onchange = (e) => { filter.owner = e.target.value; render(container); };
+    const pkIs = container.querySelector('#pk-issuer');
+    if (pkIs) pkIs.onchange = (e) => { filter.issuer = e.target.value; render(container); };
+    const pkSt = container.querySelector('#pk-status');
+    if (pkSt) pkSt.onchange = (e) => { filter.status = e.target.value; render(container); };
 
     container.querySelectorAll('[data-toggle-perk]').forEach((btn) => {
-      btn.onclick = () => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
         const id = btn.getAttribute('data-toggle-perk');
         RHQ.store.commit((s) => {
           const p = s.perks.find((x) => x.id === id);
@@ -6472,37 +6704,20 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
   }
 
   function renderPerkRow(p) {
-    const statusBadge = p.status === 'used' ? 'badge-pos'
-      : (p.status === 'partial' ? 'badge-warn' : (p.status === 'expired' ? 'badge-neg' : 'badge-info'));
-    const valLabel = p.valueType === 'certificate' ? 'Free Night Cert'
-      : (p.valueType === 'pass' ? 'Lounge Pass' : (p.valueType === 'points' ? `${U().fmtNum(p.pointsAmount)} pts`
-        : (p.status === 'partial' ? `${U().fmtMoney(p.redeemed)} / ${U().fmtMoney(p.amount)}` : U().fmtMoney(p.amount))));
+    const valLabel = p.valueType === 'certificate' ? 'Free Night'
+      : (p.valueType === 'pass' ? 'Lounge Pass' : (p.valueType === 'points' ? `${U().fmtCompactPts(p.pointsAmount)} pts`
+        : (p.status === 'partial' ? `${U().fmtMoney(p.redeemed)}/${U().fmtMoney(p.amount)}` : U().fmtMoney(p.amount))));
 
     return `
-      <div class="item-row">
+      <div class="item-row tap-row" data-edit-perk="${p.id}">
         <button class="check-btn ${p.status === 'used' ? 'checked' : (p.status === 'partial' ? 'partial' : '')}" data-toggle-perk="${p.id}" aria-label="Toggle ${U().esc(p.name)}">
           ${p.status === 'used' ? '✓' : (p.status === 'partial' ? '–' : '')}
         </button>
         <div class="item-body">
-          <div class="row-wrap" style="gap:6px;">
-            <span class="item-title ${p.status === 'used' ? 'done' : ''}">${U().esc(p.name)}</span>
-            <span class="badge ${statusBadge}">${U().esc(p.status)}</span>
-            ${p.trip ? `<span class="badge badge-gold">Trip: ${U().esc(p.trip)}</span>` : ''}
-          </div>
-          <div class="item-meta">
-            <span>${U().esc(p.issuer)} · ${U().esc(p.card)}</span>
-            <span>· ${U().esc(p.owner)}</span>
-            <span>· ${U().esc(p.frequency)}</span>
-            ${p.expirationDate ? `<span class="warn">· Exp ${U().esc(p.expirationDate)}</span>` : ''}
-          </div>
-          ${p.notes ? `<div class="muted" style="font-size:12px;margin-top:3px;">${U().esc(p.notes)}</div>` : ''}
-          ${(p.flags || []).map((f) => `<div class="warn" style="font-size:11.5px;margin-top:3px;">⚑ ${U().esc(f.split(':').slice(1).join(':') || f)}</div>`).join('')}
-          ${(p.history || []).map((h) => `<div class="faint" style="font-size:11px;margin-top:2px;">History (${U().esc(h.date)}): ${U().esc(h.note)}</div>`).join('')}
+          <div class="item-title ${p.status === 'used' ? 'done' : ''}">${U().esc(p.name)}${p.trip ? ` <span class="badge badge-gold" style="margin-left:4px;">${U().esc(p.trip)}</span>` : ''}</div>
+          <div class="faint" style="font-size:11.5px;">${U().esc(p.card)} · ${U().esc(p.owner)}${p.status === 'expired' ? ' · Expired' : ''}${p.expirationDate && p.status === 'unused' ? ' · Exp ' + U().esc(p.expirationDate) : ''}</div>
         </div>
-        <div class="item-right">
-          <span class="amount ${p.status === 'used' ? 'pos' : (p.status === 'expired' ? 'neg' : '')}" style="font-weight:650;">${valLabel}</span>
-          <button class="btn btn-xs btn-subtle" data-edit-perk="${p.id}">Edit</button>
-        </div>
+        <span class="amount ${p.status === 'used' ? 'pos' : (p.status === 'expired' ? 'faint' : 'warn')}" style="font-weight:650;">${valLabel}</span>
       </div>`;
   }
 
@@ -6539,39 +6754,16 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h1>Bank Bonus Cycling</h1>
-          <p class="page-sub">US &amp; UK switching incentives, CASS checklists, direct deposit data points &amp; exclusion rules</p>
+          <h1>Bank Bonuses</h1>
+          <p class="page-sub">${U().fmtMoney(a.bankCompletedTotalUsd)} earned · ${U().fmtMoney(a.bankPendingUsd)} pending</p>
         </div>
-        <button class="btn btn-sm btn-gold" id="bk-add-btn">+ Add Bank Bonus</button>
-      </div>
-
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <span class="kpi-label">Completed / Paid</span>
-          <span class="kpi-value pos">${U().fmtMoney(a.bankCompletedTotalUsd)}</span>
-          <span class="kpi-meta">Matches reported $4,055 · ${paidCount} paid, ${compCount} comp, ${maintCount} maint</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">US Native USD</span>
-          <span class="kpi-value">${U().fmtMoney(a.bankUsUsd)}</span>
-          <span class="kpi-meta">${a.bankDuplicateWithLedgerUsd > 0 ? U().fmtMoney(a.bankDuplicateWithLedgerUsd) + ' also in pts ledger' : 'Native USD bonuses'}</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">UK Approx. USD</span>
-          <span class="kpi-value accent">~${U().fmtMoney(a.bankUkApproxUsd)}</span>
-          <span class="kpi-meta">Original GBP kept distinct</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Pending Pipeline</span>
-          <span class="kpi-value warn">${U().fmtMoney(a.bankPendingUsd)}</span>
-          <span class="kpi-meta">${pendCount} pending · ${maintCount} maintenance</span>
-        </div>
+        <button class="btn btn-sm btn-gold" id="bk-add-btn">+ Add</button>
       </div>
 
       <div class="tabs-scroll">
-        <button class="tab-pill ${filter.tab === 'tracker' ? 'active' : ''}" data-bt="tracker">Active &amp; Completed (${st.bankBonuses.length})</button>
-        <button class="tab-pill ${filter.tab === 'exclusions' ? 'active' : ''}" data-bt="exclusions">Exclusion Database (${st.bankBonuses.filter((b) => b.historicalOwned).length})</button>
-        <button class="tab-pill ${filter.tab === 'resources' ? 'active' : ''}" data-bt="resources">UK Direct Debits &amp; Resources</button>
+        <button class="tab-pill ${filter.tab === 'tracker' ? 'active' : ''}" data-bt="tracker">Active &amp; History (${st.bankBonuses.length})</button>
+        <button class="tab-pill ${filter.tab === 'exclusions' ? 'active' : ''}" data-bt="exclusions">Exclusions (${st.bankBonuses.filter((b) => b.historicalOwned).length})</button>
+        <button class="tab-pill ${filter.tab === 'resources' ? 'active' : ''}" data-bt="resources">UK Direct Debits</button>
       </div>
 
       ${filter.tab === 'tracker' ? renderTrackerTab(list) : (filter.tab === 'exclusions' ? renderExclusionsTab(st) : renderResourcesTab(st))}
@@ -6618,91 +6810,80 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
   }
 
   function renderTrackerTab(list) {
-    const statusOrder = { maintenance_required: 0, pending: 1, completed: 2, paid_out: 3, closed: 4 };
-    const sorted = list.slice().sort((a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9));
+    const active = list.filter((b) => b.status === 'pending' || b.status === 'maintenance_required');
+    const finished = list.filter((b) => b.status !== 'pending' && b.status !== 'maintenance_required');
+
+    const renderBankCard = (b) => {
+      const done = (b.requirements || []).filter((r) => r.done).length;
+      const total = (b.requirements || []).length || 1;
+      const stBadge = b.status === 'paid_out' ? 'badge-pos'
+        : (b.status === 'completed' ? 'badge-info' : (b.status === 'maintenance_required' ? 'badge-neg' : 'badge-warn'));
+      const amountDisplay = b.originalCurrency === 'GBP'
+        ? (b.originalAmount !== null ? `${U().fmtMoney(b.originalAmount, 'GBP')} (~${U().fmtMoney(b.reportedUsdValue)})` : `~${U().fmtMoney(b.reportedUsdValue)}`)
+        : U().fmtMoney(b.reportedUsdValue);
+
+      return `
+        <div class="card card-compact">
+          <div class="row-between" style="margin-bottom:6px;">
+            <div class="row-wrap" style="gap:6px;">
+              <strong>${U().esc(b.bank)}</strong>
+              <span class="badge">${U().esc(b.country)}</span>
+              <span class="badge ${stBadge}">${U().esc(b.status.replace('_', ' '))}</span>
+            </div>
+            <span class="amount pos" style="font-weight:700;">${amountDisplay}</span>
+          </div>
+          ${b.deadline ? `<div class="warn" style="font-size:11.5px;margin-bottom:6px;">Deadline: ${U().esc(b.deadline)}</div>` : ''}
+          <div>
+            ${(b.requirements || []).map((r) => `
+              <div class="item-row" style="padding:5px 0;">
+                <button class="check-btn ${r.done ? 'checked' : ''}" data-toggle-req="${b.id}|${r.id}" aria-label="Toggle requirement">${r.done ? '✓' : ''}</button>
+                <div class="item-body"><span class="item-title ${r.done ? 'done' : ''}" style="font-size:13px;">${U().esc(r.text)}</span></div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="row-between" style="margin-top:8px;">
+            <span class="faint" style="font-size:11px;">${done}/${total} done${b.ddType === 'anecdotal_ach' ? ' · Alt ACH DP' : ''}</span>
+            <div class="row" style="gap:6px;">
+              ${b.status !== 'paid_out' ? `<button class="btn btn-xs btn-pos" data-mark-paid="${b.id}">Mark Paid</button>` : ''}
+              <button class="btn btn-xs btn-subtle" data-edit-bank="${b.id}">Edit</button>
+            </div>
+          </div>
+        </div>`;
+    };
 
     return `
       <div class="filter-bar">
-        <input type="text" id="bk-q" value="${U().esc(filter.query)}" placeholder="Search bank, requirement, note…" />
-        <select id="bk-st">
-          <option value="all" ${filter.status === 'all' ? 'selected' : ''}>All Statuses</option>
-          <option value="pending" ${filter.status === 'pending' ? 'selected' : ''}>Pending</option>
-          <option value="maintenance_required" ${filter.status === 'maintenance_required' ? 'selected' : ''}>Maintenance Required</option>
-          <option value="completed" ${filter.status === 'completed' ? 'selected' : ''}>Completed</option>
-          <option value="paid_out" ${filter.status === 'paid_out' ? 'selected' : ''}>Paid Out</option>
-        </select>
+        <input type="text" id="bk-q" value="${U().esc(filter.query)}" placeholder="Search bank…" />
         <select id="bk-co">
           <option value="all" ${filter.country === 'all' ? 'selected' : ''}>US &amp; UK</option>
-          <option value="US" ${filter.country === 'US' ? 'selected' : ''}>US Only</option>
-          <option value="UK" ${filter.country === 'UK' ? 'selected' : ''}>UK Only</option>
+          <option value="US" ${filter.country === 'US' ? 'selected' : ''}>US</option>
+          <option value="UK" ${filter.country === 'UK' ? 'selected' : ''}>UK</option>
         </select>
+        <select id="bk-st" class="hidden"><option value="all" selected>All</option></select>
       </div>
 
-      <div class="stack-md">
-        ${sorted.map((b) => {
-          const done = (b.requirements || []).filter((r) => r.done).length;
-          const total = (b.requirements || []).length || 1;
-          const pct = Math.round((done / total) * 100);
-          const stBadge = b.status === 'paid_out' ? 'badge-pos'
-            : (b.status === 'completed' ? 'badge-info' : (b.status === 'maintenance_required' ? 'badge-neg' : 'badge-warn'));
-          const ddBadge = b.ddType === 'anecdotal_ach'
-            ? '<span class="badge badge-warn">Anecdotal ACH DP (Not Guaranteed DD)</span>'
-            : (b.ddType === 'genuine_dd' ? '<span class="badge badge-info">Genuine Direct Deposit</span>'
-              : (b.ddType === 'cass_switch' ? '<span class="badge badge-gold">UK CASS Switch</span>'
-                : (b.ddType === 'credit_card_sub' ? '<span class="badge">Card Cash SUB</span>' : '')));
+      ${active.length ? `
+        <div class="section-header" style="margin-top:6px;"><h2>Needs Action (${active.length})</h2></div>
+        <div class="stack-sm" style="margin-bottom:14px;">${active.map(renderBankCard).join('')}</div>
+      ` : ''}
 
-          const amountDisplay = b.originalCurrency === 'GBP'
-            ? (b.originalAmount !== null ? `${U().fmtMoney(b.originalAmount, 'GBP')} (~${U().fmtMoney(b.reportedUsdValue)})` : `~${U().fmtMoney(b.reportedUsdValue)} (GBP orig. TBD)`)
-            : U().fmtMoney(b.reportedUsdValue);
-
-          return `
-            <div class="card">
-              <div class="row-between" style="align-items:flex-start;margin-bottom:8px;">
-                <div>
-                  <div class="row-wrap" style="gap:6px;">
-                    <strong style="font-size:15px;">${U().esc(b.bank)}</strong>
-                    <span class="badge">${U().esc(b.country)}</span>
-                    <span class="badge ${stBadge}">${U().esc(b.status.replace('_', ' '))}</span>
-                    ${ddBadge}
-                  </div>
-                  <div class="faint" style="font-size:11.5px;margin-top:3px;">
-                    Owner: ${U().esc(b.owner || 'P1')}
-                    ${b.deadline ? ` · <strong class="warn">Deadline: ${U().esc(b.deadline)}</strong>` : ''}
-                    ${b.actualPayoutDate ? ` · Paid: ${U().esc(b.actualPayoutDate)}` : ''}
-                  </div>
-                </div>
-                <div style="text-align:right;">
-                  <div class="amount pos" style="font-size:16px;font-weight:700;">${amountDisplay}</div>
-                  <div class="faint" style="font-size:11px;">${done}/${total} steps</div>
-                </div>
+      <details class="accordion" ${active.length === 0 || filter.query ? 'open' : ''}>
+        <summary>
+          <span><strong>Completed &amp; Paid Out</strong> <span class="muted">(${finished.length})</span></span>
+          <span class="amount pos" style="font-weight:700;">${U().fmtMoney(finished.reduce((s, b) => s + Number(b.reportedUsdValue || 0), 0))}</span>
+        </summary>
+        <div class="accordion-body">
+          ${finished.map((b) => `
+            <div class="item-row tap-row" data-edit-bank="${b.id}">
+              <div class="item-body">
+                <div class="item-title">${U().esc(b.bank)} <span class="badge" style="margin-left:4px;">${U().esc(b.country)}</span></div>
+                <div class="faint" style="font-size:11.5px;">${U().esc(b.status.replace('_', ' '))}${b.actualPayoutDate ? ' · ' + U().esc(b.actualPayoutDate) : ''}${b.ddType === 'anecdotal_ach' ? ' · Alt ACH DP' : ''}</div>
               </div>
-
-              <div class="progress-track" style="margin-bottom:10px;">
-                <div class="progress-fill ${b.status === 'maintenance_required' ? 'neg' : (b.status === 'pending' ? 'warn' : '')}" style="width:${pct}%;"></div>
-              </div>
-
-              <div>
-                ${(b.requirements || []).map((r) => `
-                  <div class="item-row" style="padding:6px 0;">
-                    <button class="check-btn ${r.done ? 'checked' : ''}" data-toggle-req="${b.id}|${r.id}" aria-label="Toggle requirement">${r.done ? '✓' : ''}</button>
-                    <div class="item-body">
-                      <span class="item-title ${r.done ? 'done' : ''}" style="font-size:13px;">${U().esc(r.text)}</span>
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-
-              ${b.notes ? `<div class="muted" style="font-size:12px;margin-top:8px;">${U().esc(b.notes)}</div>` : ''}
-              ${(b.flags || []).map((f) => `<div class="warn" style="font-size:11.5px;margin-top:4px;">⚑ ${U().esc(f.split(':').slice(1).join(':') || f)}</div>`).join('')}
-
-              <div class="row-wrap" style="margin-top:10px;justify-content:flex-end;">
-                ${b.termsUrl ? `<a class="btn btn-xs btn-subtle" href="${U().esc(b.termsUrl)}" target="_blank" rel="noopener">Official Terms ↗</a>` : ''}
-                ${b.status !== 'paid_out' ? `<button class="btn btn-xs btn-pos" data-mark-paid="${b.id}">Mark Paid Out</button>` : ''}
-                <button class="btn btn-xs btn-subtle" data-edit-bank="${b.id}">Edit / Details</button>
-              </div>
-            </div>`;
-        }).join('')}
-      </div>
+              <span class="amount pos" style="font-weight:650;">${b.isApproxUsd ? '~' : ''}${U().fmtMoney(b.reportedUsdValue)}</span>
+            </div>
+          `).join('')}
+        </div>
+      </details>
     `;
   }
 
