@@ -1092,6 +1092,37 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
   gap: 10px;
 }
 
+/* Card Catalog Autocomplete */
+.ac-wrap { position: relative; }
+.ac-list {
+  position: absolute;
+  left: 0; right: 0; top: calc(100% + 4px);
+  z-index: 60;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+.ac-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  padding: 9px 11px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: inherit;
+}
+.ac-item:last-child { border-bottom: 0; }
+.ac-item:hover { background: var(--bg-hover); }
+
 /* Empty Onboarding Banner */
 .onboarding-card {
   max-width: 580px;
@@ -1654,6 +1685,443 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
     deepClone,
     downloadFile,
     toast
+  };
+})(window.RHQ);
+
+;
+(function (RHQ) {
+  'use strict';
+
+  // Comprehensive US & UK Rewards Credit Card Catalog
+  // Note: Annual fees & credits reflect typical published terms — always verify current issuer terms!
+  const CARD_CATALOG = [
+    // === AMERICAN EXPRESS (US) ===
+    {
+      id: 'amex-platinum', issuer: 'Amex', name: 'Amex Platinum', country: 'US', type: 'personal', fee: 895, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/platinum/',
+      perks: [
+        { name: 'Hotel Credit (FHR/THC)', amount: 300, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$300 H1 + $300 H2 ($600/yr)' },
+        { name: 'Resy Dining Credit', amount: 100, frequency: 'quarterly', resetMonths: [1, 4, 7, 10], valueType: 'cash', notes: '$100/quarter ($400/yr)' },
+        { name: 'Lululemon Credit', amount: 75, frequency: 'quarterly', resetMonths: [1, 4, 7, 10], valueType: 'cash', notes: '$75/quarter ($300/yr)' },
+        { name: 'Digital Entertainment Credit', amount: 25, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$25/mo ($300/yr)' },
+        { name: 'Uber Cash Credit', amount: 15, decemberAmount: 35, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$15/mo + $20 bonus in Dec ($200/yr)' },
+        { name: 'Airline Incidental Credit', amount: 200, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Calendar year airline fee credit' },
+        { name: 'CLEAR Plus Credit', amount: 209, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Annual CLEAR membership credit' },
+        { name: 'Walmart+ Monthly Credit', amount: 12.95, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: 'Covers monthly Walmart+ ($155/yr)' },
+        { name: 'Oura / Equinox / Saks (verify active terms)', amount: 50, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: 'Verify current Platinum retail/wellness credits' }
+      ]
+    },
+    {
+      id: 'amex-biz-platinum', issuer: 'Amex', name: 'Amex Business Platinum', country: 'US', type: 'business', fee: 695, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/business/business-credit-cards/american-express-business-platinum-credit-card-amex/',
+      perks: [
+        { name: 'Dell Credit', amount: 200, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: 'Verify current Dell credit cap/terms' },
+        { name: 'Indeed Credit', amount: 90, frequency: 'quarterly', resetMonths: [1, 4, 7, 10], valueType: 'cash', notes: '$90/quarter' },
+        { name: 'Wireless Telephone Credit', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$10/mo US wireless ($120/yr)' },
+        { name: 'Airline Fee Credit', amount: 200, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Calendar year qualifying airline' },
+        { name: 'Hilton Business Credit', amount: 50, frequency: 'quarterly', resetMonths: [1, 4, 7, 10], valueType: 'cash', notes: '$50/quarter Hilton properties' },
+        { name: 'CLEAR Plus Credit', amount: 199, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Verify current CLEAR cap' }
+      ]
+    },
+    {
+      id: 'amex-gold', issuer: 'Amex', name: 'Amex Gold', country: 'US', type: 'personal', fee: 325, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/gold-card/',
+      perks: [
+        { name: 'Uber Cash Credit (Gold)', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$10/mo ($120/yr)' },
+        { name: 'Dining Credit (Grubhub/Five Guys/Wine.com)', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$10/mo ($120/yr)' },
+        { name: 'Dunkin Credit', amount: 7, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$7/mo ($84/yr)' },
+        { name: 'Resy Dining Credit (Gold)', amount: 50, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$50 H1 + $50 H2 ($100/yr)' }
+      ]
+    },
+    {
+      id: 'amex-biz-gold', issuer: 'Amex', name: 'Amex Business Gold', country: 'US', type: 'business', fee: 375, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/business/business-credit-cards/american-express-business-gold-card-amex/',
+      perks: [
+        { name: 'Flexible Business Credit (FedEx/Grubhub/Office)', amount: 20, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$20/mo ($240/yr)' },
+        { name: 'Walmart+ Monthly Credit', amount: 12.95, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: 'Monthly membership credit' }
+      ]
+    },
+    {
+      id: 'amex-green', issuer: 'Amex', name: 'Amex Green', country: 'US', type: 'personal', fee: 150, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/green/',
+      perks: [
+        { name: 'CLEAR Plus Credit', amount: 199, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Annual CLEAR credit' }
+      ]
+    },
+    {
+      id: 'amex-bcp', issuer: 'Amex', name: 'Amex Blue Cash Preferred', country: 'US', type: 'personal', fee: 95, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/blue-cash-preferred/',
+      perks: [
+        { name: 'Disney Bundle Credit', amount: 7, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$7/mo ($84/yr) with $9.99+ Disney Bundle' }
+      ]
+    },
+    {
+      id: 'amex-bce', issuer: 'Amex', name: 'Amex Blue Cash Everyday', country: 'US', type: 'personal', fee: 0, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/blue-cash-everyday/',
+      perks: [
+        { name: 'Disney Bundle Credit', amount: 7, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$7/mo ($84/yr)' },
+        { name: 'Home Chef Credit', amount: 15, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$15/mo ($180/yr)' }
+      ]
+    },
+    { id: 'amex-bbp', issuer: 'Amex', name: 'Amex Blue Business Plus', country: 'US', type: 'business', fee: 0, currency: 'USD', officialUrl: 'https://www.americanexpress.com/us/credit-cards/business/business-credit-cards/amex-blue-business-plus-credit-card-amex/', perks: [] },
+    { id: 'amex-bbc', issuer: 'Amex', name: 'Amex Blue Business Cash', country: 'US', type: 'business', fee: 0, currency: 'USD', officialUrl: 'https://www.americanexpress.com/us/credit-cards/business/business-credit-cards/amex-blue-business-cash-card/', perks: [] },
+    { id: 'amex-hilton-honors', issuer: 'Amex', name: 'Amex Hilton Honors', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/hilton-honors/', perks: [] },
+    {
+      id: 'amex-hilton-surpass', issuer: 'Amex', name: 'Amex Hilton Honors Surpass', country: 'US', type: 'personal', fee: 150, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/hilton-honors-surpass/',
+      perks: [
+        { name: 'Hilton Quarterly Credit', amount: 50, frequency: 'quarterly', resetMonths: [1, 4, 7, 10], valueType: 'cash', notes: '$50/quarter at Hilton ($200/yr)' }
+      ]
+    },
+    {
+      id: 'amex-hilton-aspire', issuer: 'Amex', name: 'Amex Hilton Honors Aspire', country: 'US', type: 'personal', fee: 550, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/hilton-honors-aspire/',
+      perks: [
+        { name: 'Hilton Resort Credit', amount: 200, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$200 H1 + $200 H2 ($400/yr)' },
+        { name: 'Flight Credit', amount: 50, frequency: 'quarterly', resetMonths: [1, 4, 7, 10], valueType: 'cash', notes: '$50/quarter direct flight purchases ($200/yr)' },
+        { name: 'CLEAR Plus Credit', amount: 199, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Annual CLEAR credit' },
+        { name: 'Hilton Uncapped Free Night Reward', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: '1 uncapped Free Night Reward annually' }
+      ]
+    },
+    {
+      id: 'amex-hilton-biz', issuer: 'Amex', name: 'Amex Hilton Honors Business', country: 'US', type: 'business', fee: 195, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/business/business-credit-cards/amex-hilton-honors-business-credit-card/',
+      perks: [
+        { name: 'Hilton Quarterly Credit', amount: 60, frequency: 'quarterly', resetMonths: [1, 4, 7, 10], valueType: 'cash', notes: '$60/quarter ($240/yr)' }
+      ]
+    },
+    {
+      id: 'amex-marriott-brilliant', issuer: 'Amex', name: 'Amex Marriott Bonvoy Brilliant', country: 'US', type: 'personal', fee: 650, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/marriott-bonvoy-brilliant/',
+      perks: [
+        { name: 'Brilliant Dining Credit', amount: 25, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$25/mo worldwide restaurants ($300/yr)' },
+        { name: 'Marriott 85k Free Night Award', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Annual 85,000-point FNA' }
+      ]
+    },
+    { id: 'amex-marriott-bevy', issuer: 'Amex', name: 'Amex Marriott Bonvoy Bevy', country: 'US', type: 'personal', fee: 250, currency: 'USD', officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/marriott-bonvoy-bevy/', perks: [] },
+    {
+      id: 'amex-marriott-biz', issuer: 'Amex', name: 'Amex Marriott Bonvoy Business', country: 'US', type: 'business', fee: 125, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/business/business-credit-cards/marriott-bonvoy-business-credit-card/',
+      perks: [
+        { name: 'Marriott 35k Free Night Award', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Annual 35,000-point FNA' }
+      ]
+    },
+    {
+      id: 'amex-delta-gold', issuer: 'Amex', name: 'Amex Delta SkyMiles Gold', country: 'US', type: 'personal', fee: 150, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/delta-skymiles-gold-american-express-card/',
+      perks: [
+        { name: 'Delta Stays Credit', amount: 100, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$100/yr prepaid Delta Stays' }
+      ]
+    },
+    {
+      id: 'amex-delta-plat', issuer: 'Amex', name: 'Amex Delta SkyMiles Platinum', country: 'US', type: 'personal', fee: 350, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/delta-skymiles-platinum-american-express-card/',
+      perks: [
+        { name: 'Delta Stays Credit', amount: 150, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$150/yr Delta Stays' },
+        { name: 'Resy Dining Credit (Delta)', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$10/mo ($120/yr)' },
+        { name: 'Rideshare Credit (Delta)', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$10/mo US rideshare ($120/yr)' },
+        { name: 'Delta Companion Certificate', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Annual Main Cabin companion cert' }
+      ]
+    },
+    {
+      id: 'amex-delta-reserve', issuer: 'Amex', name: 'Amex Delta SkyMiles Reserve', country: 'US', type: 'personal', fee: 650, currency: 'USD',
+      officialUrl: 'https://www.americanexpress.com/us/credit-cards/card/delta-skymiles-reserve-american-express-card/',
+      perks: [
+        { name: 'Delta Stays Credit', amount: 200, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$200/yr Delta Stays' },
+        { name: 'Resy Dining Credit (Delta Reserve)', amount: 20, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$20/mo ($240/yr)' },
+        { name: 'Rideshare Credit (Delta Reserve)', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$10/mo ($120/yr)' },
+        { name: 'Delta First/Comfort+/Main Companion Cert', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Annual companion certificate' }
+      ]
+    },
+
+    // === CHASE (US) ===
+    {
+      id: 'chase-csr', issuer: 'Chase', name: 'Chase Sapphire Reserve', country: 'US', type: 'personal', fee: 795, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/rewards-credit-cards/sapphire/reserve',
+      perks: [
+        { name: 'Annual Travel Credit', amount: 300, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$300 cardmember anniversary travel credit' },
+        { name: 'The Edit Hotel Credit', amount: 250, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$250 H1 + $250 H2 ($500/yr) — verify terms' },
+        { name: 'StubHub Credit', amount: 150, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$150 H1 + $150 H2 ($300/yr)' },
+        { name: 'Chase Dining Credit (Toast/Exclusive)', amount: 150, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$150 H1 + $150 H2 ($300/yr)' },
+        { name: 'Lyft In-App Credit', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$10/mo ($120/yr)' },
+        { name: 'DoorDash Non-Restaurant Credit', amount: 20, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '2 x $10/mo non-restaurant + $5/mo restaurant' },
+        { name: 'Apple Music / TV+ Credit', amount: 12, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: 'Verify annual vs monthly Apple benefit' }
+      ]
+    },
+    {
+      id: 'chase-csrb', issuer: 'Chase', name: 'Chase Sapphire Business Reserve', country: 'US', type: 'business', fee: 795, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/business-credit-cards/sapphire/reserve',
+      perks: [
+        { name: 'Annual Travel Credit (CSRB)', amount: 300, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$300 anniversary travel credit' },
+        { name: 'Business Edit Hotel Credit', amount: 250, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$250 per half — verify terms' },
+        { name: 'Gift Cards / Partner Credit', amount: 50, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$50 H1 + $50 H2' }
+      ]
+    },
+    {
+      id: 'chase-csp', issuer: 'Chase', name: 'Chase Sapphire Preferred', country: 'US', type: 'personal', fee: 95, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/rewards-credit-cards/sapphire/preferred',
+      perks: [
+        { name: 'Chase Travel Hotel Credit', amount: 50, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$50/yr Chase Travel hotel stay' },
+        { name: 'DoorDash Non-Restaurant Promo', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$10/mo non-restaurant with DashPass' }
+      ]
+    },
+    { id: 'chase-cfu', issuer: 'Chase', name: 'Chase Freedom Unlimited', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://creditcards.chase.com/cash-back-credit-cards/freedom/unlimited', perks: [] },
+    { id: 'chase-cff', issuer: 'Chase', name: 'Chase Freedom Flex', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://creditcards.chase.com/cash-back-credit-cards/freedom/flex', perks: [{ name: '5% Quarterly Rotating Category Activation', amount: 0, frequency: 'quarterly', resetMonths: [1, 4, 7, 10], valueType: 'cash', notes: 'Activate 5% quarterly category (up to $1,500 spend)' }] },
+    { id: 'chase-cip', issuer: 'Chase', name: 'Chase Ink Business Preferred', country: 'US', type: 'business', fee: 95, currency: 'USD', officialUrl: 'https://creditcards.chase.com/business-credit-cards/ink/business-preferred', perks: [] },
+    { id: 'chase-cic', issuer: 'Chase', name: 'Chase Ink Business Cash', country: 'US', type: 'business', fee: 0, currency: 'USD', officialUrl: 'https://creditcards.chase.com/business-credit-cards/ink/cash', perks: [] },
+    { id: 'chase-ciu', issuer: 'Chase', name: 'Chase Ink Business Unlimited', country: 'US', type: 'business', fee: 0, currency: 'USD', officialUrl: 'https://creditcards.chase.com/business-credit-cards/ink/unlimited', perks: [] },
+    { id: 'chase-ink-prem', issuer: 'Chase', name: 'Chase Ink Business Premier', country: 'US', type: 'business', fee: 195, currency: 'USD', officialUrl: 'https://creditcards.chase.com/business-credit-cards/ink/premier', perks: [] },
+    {
+      id: 'chase-united-explorer', issuer: 'Chase', name: 'Chase United Explorer', country: 'US', type: 'personal', fee: 150, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/travel-credit-cards/united/united-explorer',
+      perks: [
+        { name: '2 United Club One-Time Passes', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'pass', notes: '2 passes per cardmember year' },
+        { name: 'United Hotels / Rideshare / Instacart Credits', amount: 50, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: 'Verify refreshed United Explorer credits' }
+      ]
+    },
+    {
+      id: 'chase-united-quest', issuer: 'Chase', name: 'Chase United Quest', country: 'US', type: 'personal', fee: 350, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/travel-credit-cards/united/united-quest',
+      perks: [
+        { name: 'United TravelBank Cash', amount: 200, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Annual TravelBank credit (verify refreshed terms)' },
+        { name: '10,000-Mile Award Flight Discount', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Annual award flight discount' }
+      ]
+    },
+    {
+      id: 'chase-united-club', issuer: 'Chase', name: 'Chase United Club Card', country: 'US', type: 'personal', fee: 695, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/travel-credit-cards/united/club-infinite',
+      perks: [
+        { name: 'United Club Membership + Renowned Hotels Credit', amount: 200, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Verify refreshed United Club credits' }
+      ]
+    },
+    {
+      id: 'chase-united-biz', issuer: 'Chase', name: 'Chase United Explorer Business', country: 'US', type: 'business', fee: 150, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/business-credit-cards/united/united-business-card',
+      perks: [
+        { name: '2 United Club One-Time Passes', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'pass', notes: '2 passes per anniversary' },
+        { name: 'United Travel Credit (after 5 flights)', amount: 125, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Verify current United Business credit terms' }
+      ]
+    },
+    {
+      id: 'chase-ihg-premier', issuer: 'Chase', name: 'Chase IHG One Rewards Premier', country: 'US', type: 'personal', fee: 99, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/travel-credit-cards/ihg-rewards-club/premier',
+      perks: [
+        { name: 'IHG 40k Free-Night Certificate', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Annual 40k FNC (top-off allowed)' },
+        { name: 'United TravelBank Cash', amount: 25, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$25 H1 + $25 H2 ($50/yr)' }
+      ]
+    },
+    {
+      id: 'chase-ihg-biz', issuer: 'Chase', name: 'Chase IHG One Rewards Premier Business', country: 'US', type: 'business', fee: 99, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/business-credit-cards/ihg/premier-business',
+      perks: [
+        { name: 'IHG 40k Free-Night Certificate', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Annual 40k FNC' },
+        { name: 'United TravelBank Cash', amount: 25, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$25 H1 + $25 H2 ($50/yr)' }
+      ]
+    },
+    {
+      id: 'chase-marriott-boundless', issuer: 'Chase', name: 'Chase Marriott Bonvoy Boundless', country: 'US', type: 'personal', fee: 95, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/travel-credit-cards/marriott-bonvoy/boundless',
+      perks: [
+        { name: 'Marriott 35k Free-Night Award', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Annual 35k FNA (top off up to 50k)' }
+      ]
+    },
+    {
+      id: 'chase-ritz', issuer: 'Chase', name: 'Chase Ritz-Carlton Card', country: 'US', type: 'personal', fee: 450, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/',
+      perks: [
+        { name: 'Annual Airline Incidental Credit', amount: 300, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$300 calendar year airline credit (call/SM)' },
+        { name: 'Marriott 85k Free-Night Award', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Annual 85k FNA' }
+      ]
+    },
+    {
+      id: 'chase-hyatt', issuer: 'Chase', name: 'Chase World of Hyatt', country: 'US', type: 'personal', fee: 95, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/travel-credit-cards/world-of-hyatt-credit-card',
+      perks: [
+        { name: 'Hyatt Category 1–4 Free Night Award', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Annual Cat 1-4 FNA' }
+      ]
+    },
+    {
+      id: 'chase-hyatt-biz', issuer: 'Chase', name: 'Chase World of Hyatt Business', country: 'US', type: 'business', fee: 199, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/business-credit-cards/world-of-hyatt/business-credit-card',
+      perks: [
+        { name: 'Hyatt Statement Credit ($50 x 2)', amount: 50, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '$50 twice per anniversary year on $50+ Hyatt spend' }
+      ]
+    },
+    {
+      id: 'chase-ba', issuer: 'Chase', name: 'Chase British Airways Visa', country: 'US', type: 'personal', fee: 95, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/travel-credit-cards/british-airways',
+      perks: [
+        { name: 'BA Reward Flight Statement Credit', amount: 100, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Up to $600/yr ($100/$200 per US→London award flight; verify)' }
+      ]
+    },
+    {
+      id: 'chase-sw-priority', issuer: 'Chase', name: 'Chase Southwest Rapid Rewards Priority', country: 'US', type: 'personal', fee: 149, currency: 'USD',
+      officialUrl: 'https://creditcards.chase.com/travel-credit-cards/southwest/priority',
+      perks: [
+        { name: 'Southwest Annual Travel Credit', amount: 75, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$75/yr Southwest credit' },
+        { name: '4 Upgraded Boardings', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'pass', notes: 'Up to 4 upgraded boardings/yr (verify policy changes)' }
+      ]
+    },
+    { id: 'chase-aeroplan', issuer: 'Chase', name: 'Chase Aeroplan Card', country: 'US', type: 'personal', fee: 95, currency: 'USD', officialUrl: 'https://creditcards.chase.com/travel-credit-cards/aircanada/aeroplan', perks: [] },
+    { id: 'chase-amazon', issuer: 'Chase', name: 'Chase Prime Visa (Amazon)', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://creditcards.chase.com/cash-back-credit-cards/amazon', perks: [] },
+
+    // === CAPITAL ONE (US) ===
+    {
+      id: 'c1-venture-x', issuer: 'Capital One', name: 'Capital One Venture X', country: 'US', type: 'personal', fee: 395, currency: 'USD',
+      officialUrl: 'https://www.capitalone.com/credit-cards/venture-x/',
+      perks: [
+        { name: 'Capital One Travel Credit', amount: 300, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$300/yr via Capital One Travel portal' },
+        { name: '10,000 Anniversary Bonus Miles', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'points', notes: '10,000 miles every account anniversary' }
+      ]
+    },
+    {
+      id: 'c1-vx-biz', issuer: 'Capital One', name: 'Capital One Venture X Business', country: 'US', type: 'business', fee: 395, currency: 'USD',
+      officialUrl: 'https://www.capitalone.com/small-business/credit-cards/venture-x-business/',
+      perks: [
+        { name: 'Capital One Travel Credit', amount: 300, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$300/yr Capital One Business Travel' }
+      ]
+    },
+    { id: 'c1-venture', issuer: 'Capital One', name: 'Capital One Venture', country: 'US', type: 'personal', fee: 95, currency: 'USD', officialUrl: 'https://www.capitalone.com/credit-cards/venture/', perks: [] },
+    { id: 'c1-savor', issuer: 'Capital One', name: 'Capital One Savor', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.capitalone.com/credit-cards/savor/', perks: [] },
+    { id: 'c1-quicksilver', issuer: 'Capital One', name: 'Capital One Quicksilver', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.capitalone.com/credit-cards/quicksilver/', perks: [] },
+    { id: 'c1-spark-plus', issuer: 'Capital One', name: 'Capital One Spark Cash Plus', country: 'US', type: 'business', fee: 150, currency: 'USD', officialUrl: 'https://www.capitalone.com/small-business/credit-cards/spark-cash-plus/', perks: [] },
+
+    // === CITI (US) ===
+    {
+      id: 'citi-strata-premier', issuer: 'Citi', name: 'Citi Strata Premier', country: 'US', type: 'personal', fee: 95, currency: 'USD',
+      officialUrl: 'https://www.citi.com/credit-cards/citi-strata-premier-credit-card',
+      perks: [
+        { name: 'Annual Hotel Savings Benefit ($100 off $500+)', amount: 100, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$100 off single hotel stay of $500+ via Citi Travel' }
+      ]
+    },
+    {
+      id: 'citi-strata-elite', issuer: 'Citi', name: 'Citi Strata Elite', country: 'US', type: 'personal', fee: 595, currency: 'USD',
+      officialUrl: 'https://www.citi.com/credit-cards/',
+      perks: [
+        { name: 'Annual Hotel / Splurge Credits', amount: 300, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Verify published Citi Strata Elite credit terms' }
+      ]
+    },
+    { id: 'citi-double-cash', issuer: 'Citi', name: 'Citi Double Cash', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.citi.com/credit-cards/citi-double-cash-credit-card', perks: [] },
+    { id: 'citi-custom-cash', issuer: 'Citi', name: 'Citi Custom Cash', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.citi.com/credit-cards/citi-custom-cash-credit-card', perks: [] },
+    {
+      id: 'citi-aa-exec', issuer: 'Citi', name: 'Citi AAdvantage Executive', country: 'US', type: 'personal', fee: 595, currency: 'USD',
+      officialUrl: 'https://www.citi.com/credit-cards/citi-aadvantage-executive-credit-card',
+      perks: [
+        { name: 'Grubhub Credit', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$10/mo ($120/yr)' },
+        { name: 'Avis/Budget Car Rental Credit', amount: 120, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: 'Up to $120/yr' },
+        { name: 'Lyft Credit (after 3 rides)', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '$10/mo after 3 eligible rides' }
+      ]
+    },
+    { id: 'citi-aa-plat', issuer: 'Citi', name: 'Citi AAdvantage Platinum Select', country: 'US', type: 'personal', fee: 99, currency: 'USD', officialUrl: 'https://www.citi.com/credit-cards/citi-aadvantage-platinum-select-credit-card', perks: [] },
+    { id: 'citi-aa-biz', issuer: 'Citi', name: 'CitiBusiness AAdvantage Platinum Select', country: 'US', type: 'business', fee: 99, currency: 'USD', officialUrl: 'https://www.citi.com/credit-cards/citibusiness-aadvantage-platinum-select-credit-card', perks: [] },
+    { id: 'citi-costco', issuer: 'Citi', name: 'Costco Anywhere Visa by Citi', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.citi.com/credit-cards/citi-costco-anywhere-visa-credit-card', perks: [] },
+
+    // === WELLS FARGO / BILT ===
+    {
+      id: 'wf-autograph-journey', issuer: 'Wells Fargo', name: 'Wells Fargo Autograph Journey', country: 'US', type: 'personal', fee: 95, currency: 'USD',
+      officialUrl: 'https://creditcards.wellsfargo.com/autograph-journey-visa-credit-card/',
+      perks: [
+        { name: 'Annual Airline Statement Credit', amount: 50, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$50/yr on $50+ airline purchase' }
+      ]
+    },
+    { id: 'wf-autograph', issuer: 'Wells Fargo', name: 'Wells Fargo Autograph', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://creditcards.wellsfargo.com/autograph-visa-credit-card/', perks: [] },
+    { id: 'wf-active-cash', issuer: 'Wells Fargo', name: 'Wells Fargo Active Cash', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://creditcards.wellsfargo.com/active-cash-credit-card/', perks: [] },
+    { id: 'wf-signify', issuer: 'Wells Fargo', name: 'Wells Fargo Business Signify Cash', country: 'US', type: 'business', fee: 0, currency: 'USD', officialUrl: 'https://creditcards.wellsfargo.com/business-credit-cards/signify-business-cash/', perks: [] },
+    {
+      id: 'bilt-mc', issuer: 'Wells Fargo / Bilt', name: 'Bilt Mastercard', country: 'US', type: 'personal', fee: 0, currency: 'USD',
+      officialUrl: 'https://www.biltrewards.com/card',
+      perks: [
+        { name: 'Bilt Rent Day (1st of Month Double Points / Transfer Bonus)', amount: 0, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: 'Check 1st-of-month Rent Day transfer bonus & 5 monthly transactions' }
+      ]
+    },
+
+    // === BANK OF AMERICA ===
+    {
+      id: 'bofa-prem', issuer: 'Bank of America', name: 'Bank of America Premium Rewards', country: 'US', type: 'personal', fee: 95, currency: 'USD',
+      officialUrl: 'https://www.bankofamerica.com/credit-cards/products/premium-rewards-credit-card/',
+      perks: [
+        { name: 'Airline Incidental Credit', amount: 100, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$100/yr qualifying airline incidentals' }
+      ]
+    },
+    {
+      id: 'bofa-prem-elite', issuer: 'Bank of America', name: 'Bank of America Premium Rewards Elite', country: 'US', type: 'personal', fee: 550, currency: 'USD',
+      officialUrl: 'https://www.bankofamerica.com/credit-cards/products/premium-rewards-elite-credit-card/',
+      perks: [
+        { name: 'Airline Incidental Credit', amount: 300, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$300/yr airline incidentals' },
+        { name: 'Lifestyle Credit (Streaming/Food/Fitness/Rideshare)', amount: 150, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$150/yr lifestyle credit' }
+      ]
+    },
+    {
+      id: 'bofa-alaska', issuer: 'Bank of America', name: 'Alaska Airlines Visa Signature', country: 'US', type: 'personal', fee: 95, currency: 'USD',
+      officialUrl: 'https://www.bankofamerica.com/credit-cards/products/alaska-airlines-credit-card/',
+      perks: [
+        { name: 'Alaska Companion Fare ($99 + tax after $6k spend)', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Requires $6,000 annual spend' }
+      ]
+    },
+    { id: 'bofa-custom-cash', issuer: 'Bank of America', name: 'Bank of America Customized Cash Rewards', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.bankofamerica.com/credit-cards/products/cash-back-credit-card/', perks: [] },
+
+    // === U.S. BANK / BARCLAYS / APPLE / ROBINHOOD / DISCOVER ===
+    {
+      id: 'usb-alt-reserve', issuer: 'U.S. Bank', name: 'U.S. Bank Altitude Reserve', country: 'US', type: 'personal', fee: 400, currency: 'USD',
+      officialUrl: 'https://www.usbank.com/credit-cards/',
+      perks: [
+        { name: 'Annual Travel & Dining Credit', amount: 325, frequency: 'annual', resetMonths: [1], valueType: 'cash', notes: '$325/yr automatic travel & dining credit' }
+      ]
+    },
+    { id: 'usb-alt-connect', issuer: 'U.S. Bank', name: 'U.S. Bank Altitude Connect', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.usbank.com/credit-cards/altitude-connect-visa-signature-credit-card.html', perks: [{ name: '4 Priority Pass Visits', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'pass', notes: '4 complimentary visits/yr' }] },
+    { id: 'usb-cash-plus', issuer: 'U.S. Bank', name: 'U.S. Bank Cash+', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.usbank.com/credit-cards/cash-plus-visa-signature-credit-card.html', perks: [{ name: 'Select 5% Quarterly Categories', amount: 0, frequency: 'quarterly', resetMonths: [1, 4, 7, 10], valueType: 'cash', notes: 'Pick two 5% categories each quarter' }] },
+    { id: 'barclays-jetblue-plus', issuer: 'Barclays', name: 'Barclays JetBlue Plus', country: 'US', type: 'personal', fee: 99, currency: 'USD', officialUrl: 'https://cards.barclaycardus.com/banking/cards/jetblue-plus-card/', perks: [{ name: '5,000 Anniversary TrueBlue Points', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'points', notes: '5,000 pts annually' }] },
+    { id: 'barclays-wyndham-biz', issuer: 'Barclays', name: 'Barclays Wyndham Rewards Earner Business', country: 'US', type: 'business', fee: 95, currency: 'USD', officialUrl: 'https://cards.barclaycardus.com/banking/cards/wyndham-rewards-earner-business-card/', perks: [{ name: '15,000 Anniversary Wyndham Points', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'points', notes: '15,000 pts annually' }] },
+    { id: 'barclays-aviator', issuer: 'Barclays', name: 'Barclays AAdvantage Aviator Red', country: 'US', type: 'personal', fee: 99, currency: 'USD', officialUrl: 'https://cards.barclaycardus.com/', perks: [] },
+    { id: 'apple-card', issuer: 'Goldman Sachs / Apple', name: 'Apple Card', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.apple.com/apple-card/', perks: [] },
+    { id: 'discover-it', issuer: 'Discover', name: 'Discover it Cash Back', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://www.discover.com/credit-cards/cash-back/it-card.html', perks: [{ name: '5% Quarterly Rotating Category Activation', amount: 0, frequency: 'quarterly', resetMonths: [1, 4, 7, 10], valueType: 'cash', notes: 'Activate quarterly 5% bonus' }] },
+    { id: 'robinhood-gold', issuer: 'Robinhood', name: 'Robinhood Gold Card', country: 'US', type: 'personal', fee: 0, currency: 'USD', officialUrl: 'https://robinhood.com/creditcard/', perks: [] },
+
+    // === UK CARDS ===
+    {
+      id: 'amex-uk-gold', issuer: 'Amex', name: 'Amex UK Preferred Rewards Gold', country: 'UK', type: 'personal', fee: 195, currency: 'GBP',
+      officialUrl: 'https://www.americanexpress.com/en-gb/credit-cards/gold-credit-card/',
+      perks: [
+        { name: 'Deliveroo Credit (£5 x 2/mo)', amount: 10, frequency: 'monthly', resetMonths: [1,2,3,4,5,6,7,8,9,10,11,12], valueType: 'cash', notes: '£5 twice monthly (£120/yr; currency GBP)' },
+        { name: '4 Priority Pass Lounge Visits', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'pass', notes: '4 Priority Pass visits/yr' }
+      ]
+    },
+    {
+      id: 'amex-uk-plat', issuer: 'Amex', name: 'Amex UK Platinum', country: 'UK', type: 'personal', fee: 650, currency: 'GBP',
+      officialUrl: 'https://www.americanexpress.com/en-gb/credit-cards/platinum-card/',
+      perks: [
+        { name: 'UK Dining Credit', amount: 100, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '£100 H1 + £100 H2 UK dining (verify current cap)' },
+        { name: 'Abroad Dining Credit', amount: 100, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '£100 H1 + £100 H2 dining abroad' },
+        { name: 'Harvey Nichols Credit', amount: 50, frequency: 'semiannual', resetMonths: [1, 7], valueType: 'cash', notes: '£50 H1 + £50 H2 (verify end date)' }
+      ]
+    },
+    {
+      id: 'amex-uk-bapp', issuer: 'Amex', name: 'British Airways Amex Premium Plus (UK)', country: 'UK', type: 'personal', fee: 300, currency: 'GBP',
+      officialUrl: 'https://www.americanexpress.com/en-gb/credit-cards/ba-premium-plus-credit-card/',
+      perks: [
+        { name: 'BA Companion Voucher (after £15k spend)', amount: 0, frequency: 'annual', resetMonths: [1], valueType: 'certificate', notes: 'Valid in Business/First/Economy' }
+      ]
+    }
+  ];
+
+  function searchCatalog(query) {
+    const q = (query || '').trim().toLowerCase();
+    if (!q) return CARD_CATALOG.slice(0, 12);
+    const terms = q.split(/\s+/).filter(Boolean);
+    return CARD_CATALOG.filter((c) => {
+      const hay = `${c.issuer} ${c.name} ${c.country} ${c.type} ${(c.perks || []).map((p) => p.name).join(' ')}`.toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    }).slice(0, 14);
+  }
+
+  function findById(id) {
+    return CARD_CATALOG.find((c) => c.id === id) || null;
+  }
+
+  RHQ.cardCatalog = {
+    cards: CARD_CATALOG,
+    searchCatalog,
+    findById
   };
 })(window.RHQ);
 
@@ -4041,7 +4509,7 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
     );
   }
 
-  // --- 3. CREDIT CARD EDITOR ---
+  // --- 3. CREDIT CARD EDITOR (WITH US/UK CARD CATALOG AUTOCOMPLETE & AUTO-PERK POPULATION) ---
   function openCardModal(cardId) {
     const st = RHQ.store.getState();
     const existing = cardId ? st.cards.find((c) => c.id === cardId) : null;
@@ -4051,10 +4519,21 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
       feeNote: '', counts524Override: null, welcomeBonusAmount: '', welcomeBonusDate: '', minSpendReq: '',
       minSpendDeadline: '', notes: '', flags: []
     };
+    let selectedCatalogCard = null;
 
     openSheet(
-      existing ? `Edit Card — ${c.name}` : 'Add Credit Card',
+      existing ? `Edit Card — ${c.name}` : 'Add Credit Card (Auto-Populate Perks)',
       `<form id="card-form" class="form-grid">
+        ${!existing && RHQ.cardCatalog ? `
+          <div class="card card-compact" style="background:var(--bg-raised);">
+            <div class="field ac-wrap">
+              <label>Quick-Find US &amp; UK Card Catalog (${RHQ.cardCatalog.cards.length} cards — auto-fills fee &amp; perks)</label>
+              <input type="text" id="card-ac-input" placeholder="Type e.g. Amex Platinum, Sapphire, Venture X, Hilton Aspire, Bilt, United…" autocomplete="off" />
+              <div id="card-ac-list" class="ac-list hidden"></div>
+            </div>
+            <div id="card-ac-perks" class="hidden" style="margin-top:10px;"></div>
+          </div>
+        ` : ''}
         <div class="form-grid-2">
           <div class="field"><label>Cardholder</label>
             <select name="owner">
@@ -4128,6 +4607,89 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
        <button class="btn" id="btn-cancel-card">Cancel</button>
        <button class="btn btn-gold" id="btn-save-card">Save Card</button>`,
       (sheet) => {
+        const form = sheet.querySelector('#card-form');
+
+        // Wire live autocomplete when adding a new card
+        const acInp = sheet.querySelector('#card-ac-input');
+        const acList = sheet.querySelector('#card-ac-list');
+        const acPerks = sheet.querySelector('#card-ac-perks');
+
+        function renderAcResults(q) {
+          if (!acList || !RHQ.cardCatalog) return;
+          const matches = RHQ.cardCatalog.searchCatalog(q);
+          if (matches.length === 0) {
+            acList.innerHTML = '<div style="padding:10px 12px;" class="muted">No catalog match — enter your card details manually below.</div>';
+          } else {
+            acList.innerHTML = matches.map((m) => `
+              <button type="button" class="ac-item" data-ac-id="${U().esc(m.id)}">
+                <div>
+                  <div style="font-weight:650;font-size:13px;">${U().esc(m.name)}</div>
+                  <div class="faint" style="font-size:11px;">${U().esc(m.issuer)} · ${U().esc(m.country)} · ${U().esc(m.type)} · ${(m.perks || []).length} perk(s)</div>
+                </div>
+                <span class="badge badge-gold">${U().fmtMoney(m.fee, m.currency)}/yr</span>
+              </button>
+            `).join('');
+            acList.querySelectorAll('[data-ac-id]').forEach((btn) => {
+              btn.onclick = () => selectCatalogCard(btn.getAttribute('data-ac-id'));
+            });
+          }
+          acList.classList.remove('hidden');
+        }
+
+        function selectCatalogCard(catId) {
+          const item = RHQ.cardCatalog.findById(catId);
+          if (!item) return;
+          selectedCatalogCard = item;
+          acInp.value = item.name;
+          acList.classList.add('hidden');
+          form.querySelector('[name="issuer"]').value = item.issuer;
+          form.querySelector('[name="name"]').value = item.name;
+          form.querySelector('[name="country"]').value = item.country;
+          form.querySelector('[name="type"]').value = item.type;
+          form.querySelector('[name="annualFee"]').value = item.fee;
+          form.querySelector('[name="feeCurrency"]').value = item.currency || 'USD';
+
+          // Check if any recent Benefit Changes in Action Center affect this card
+          const relatedChanges = (st.benefitChanges || []).filter((bc) =>
+            (bc.cardName || '').toLowerCase().includes(item.name.toLowerCase()) ||
+            item.name.toLowerCase().includes((bc.cardName || '').toLowerCase())
+          );
+
+          if (acPerks) {
+            acPerks.classList.remove('hidden');
+            acPerks.innerHTML = `
+              <div class="row-between" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+                <strong style="font-size:12.5px;">Offered Perks to Auto-Populate (${(item.perks || []).length})</strong>
+                ${item.officialUrl ? `<a class="btn btn-xs btn-subtle" href="${U().esc(item.officialUrl)}" target="_blank" rel="noopener">Verify Live Issuer Terms ↗</a>` : ''}
+              </div>
+              ${relatedChanges.length ? `<div class="notice notice-warn" style="padding:6px 8px;font-size:11.5px;margin-bottom:6px;">Recent tracked update on this card: ${U().esc(relatedChanges[0].title)}</div>` : ''}
+              ${(item.perks || []).length === 0 ? '<div class="muted" style="font-size:12px;">No recurring statement credits listed for this card — you can add custom credits anytime in Perks.</div>' : `
+                <div class="stack-sm">
+                  ${item.perks.map((pk, idx) => `
+                    <label class="row" style="font-size:12.5px;align-items:flex-start;cursor:pointer;">
+                      <input type="checkbox" class="ac-perk-chk" data-perk-idx="${idx}" checked style="width:auto;margin-top:2px;" />
+                      <span>
+                        <strong>${U().esc(pk.name)}</strong>
+                        <span class="badge badge-pos" style="margin-left:4px;">${pk.amount > 0 ? U().fmtMoney(pk.amount, item.currency) : pk.valueType} · ${U().esc(pk.frequency)}</span>
+                        ${pk.notes ? `<div class="faint" style="font-size:11px;">${U().esc(pk.notes)}</div>` : ''}
+                      </span>
+                    </label>
+                  `).join('')}
+                </div>
+                <div class="faint" style="font-size:11px;margin-top:6px;">Selected perks will automatically populate your <strong>1st-of-Month Blueprint</strong> AND current month's checklist. Always verify current issuer terms!</div>
+              `}
+            `;
+          }
+        }
+
+        if (acInp) {
+          acInp.onfocus = () => renderAcResults(acInp.value);
+          acInp.oninput = () => renderAcResults(acInp.value);
+          sheet.addEventListener('click', (e) => {
+            if (!e.target.closest('.ac-wrap') && acList) acList.classList.add('hidden');
+          });
+        }
+
         sheet.querySelector('#btn-cancel-card').onclick = closeSheet;
         if (existing) {
           sheet.querySelector('#btn-del-card').onclick = () => {
@@ -4139,7 +4701,7 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
           };
         }
         sheet.querySelector('#btn-save-card').onclick = () => {
-          const fd = new FormData(sheet.querySelector('#card-form'));
+          const fd = new FormData(form);
           const afRaw = String(fd.get('annualFee') || '').trim();
           const ov = fd.get('counts524Override');
           const rec = Object.assign({}, existing || {}, {
@@ -4163,16 +4725,85 @@ Context JSON:\n${JSON.stringify(contextObj)}`;
             flags: fd.get('clearFlags') ? [] : (existing ? (existing.flags || []) : [])
           });
           if (!rec.name) return U().toast('Card name required');
+
+          // Collect checked catalog perks to auto-populate
+          const chosenPerks = [];
+          if (!existing && selectedCatalogCard && acPerks) {
+            acPerks.querySelectorAll('.ac-perk-chk:checked').forEach((chk) => {
+              const idx = parseInt(chk.getAttribute('data-perk-idx'), 10);
+              if (selectedCatalogCard.perks[idx]) chosenPerks.push(selectedCatalogCard.perks[idx]);
+            });
+          }
+
+          const now = U().todayDate();
+          const curYear = now.getFullYear();
+          const curMonth = now.getMonth() + 1;
+          const openParts = U().parseYearMonth(rec.openedDate);
+          const lastDayCurMo = new Date(curYear, curMonth, 0).toISOString().slice(0, 10);
+
           RHQ.store.commit((s) => {
             if (existing) {
               const i = s.cards.findIndex((x) => x.id === existing.id);
               if (i >= 0) s.cards[i] = rec;
             } else {
               s.cards.unshift(rec);
+              // Auto-populate 1st-of-Month Blueprint + current cycle perks!
+              chosenPerks.forEach((pk) => {
+                const ruleId = U().uid('rr-cat');
+                const resetMonths = pk.frequency === 'annual' && openParts ? [openParts.month] : (pk.resetMonths || [1,2,3,4,5,6,7,8,9,10,11,12]);
+                s.recurringRules.unshift({
+                  id: ruleId,
+                  name: pk.name,
+                  issuer: rec.issuer,
+                  card: rec.name,
+                  owner: rec.owner,
+                  amount: Number(pk.amount || 0),
+                  decemberAmount: pk.decemberAmount,
+                  frequency: pk.frequency || 'monthly',
+                  resetMonths,
+                  valueType: pk.valueType || 'cash',
+                  status: 'active',
+                  startDate: rec.openedDate || U().todayYm(),
+                  endDate: '',
+                  lastVerified: new Date().toISOString().slice(0, 10),
+                  notes: (pk.notes ? pk.notes + ' · ' : '') + 'Auto-populated from card catalog (verify current issuer terms)',
+                  history: [{ date: new Date().toISOString().slice(0, 10), note: `Auto-populated when adding ${rec.name}` }]
+                });
+
+                // Also add current-month/rolling entry immediately so user sees perks right away!
+                const amtNow = (curMonth === 12 && pk.decemberAmount !== undefined) ? pk.decemberAmount : Number(pk.amount || 0);
+                s.perks.unshift({
+                  id: U().uid('pk-cat'),
+                  ruleId,
+                  name: pk.name,
+                  issuer: rec.issuer,
+                  card: rec.name,
+                  owner: rec.owner,
+                  amount: amtNow,
+                  redeemed: 0,
+                  currency: rec.feeCurrency || 'USD',
+                  frequency: pk.frequency || 'monthly',
+                  month: pk.frequency === 'annual' ? 0 : curMonth,
+                  year: curYear,
+                  status: 'unused',
+                  notes: pk.notes || 'Auto-populated from card catalog',
+                  trip: '',
+                  valueType: pk.valueType || 'cash',
+                  pointsAmount: 0,
+                  expirationDate: pk.frequency === 'monthly' ? lastDayCurMo : '',
+                  flags: [],
+                  linkedLedgerRef: '',
+                  history: []
+                });
+              });
             }
-          }, { type: existing ? 'edit_card' : 'add_card', title: `${existing ? 'Updated' : 'Added'} card: ${rec.name}`, details: `${rec.owner} · ${rec.status}` });
+          }, {
+            type: existing ? 'edit_card' : 'add_card',
+            title: `${existing ? 'Updated' : 'Added'} card: ${rec.name}`,
+            details: `${rec.owner} · ${rec.status}${chosenPerks.length ? ` · auto-populated ${chosenPerks.length} perks` : ''}`
+          });
           closeSheet();
-          U().toast('Card saved');
+          U().toast(chosenPerks.length ? `Saved ${rec.name} + auto-populated ${chosenPerks.length} perks!` : 'Card saved');
         };
       }
     );
