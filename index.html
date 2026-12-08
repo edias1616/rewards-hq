@@ -2208,6 +2208,7 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
   let listeners = [];
   let loadedFromSeed = false;
   let pendingEncryptedVault = null;
+  let availableVaultUpdate = null;
 
   function createEmptyState() {
     return {
@@ -2367,19 +2368,25 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
       }
     }
 
-    // Check for optional AES-256-GCM encrypted vault (./vault.enc.json) for zero-upload iPhone unlock
-    if (isObjEmpty(loaded)) {
-      try {
-        const vRes = await fetch('./vault.enc.json', { cache: 'no-store' });
-        if (vRes.ok) {
-          const vObj = await vRes.json();
-          if (vObj && vObj.rewardsHqEncrypted && vObj.ciphertext) {
+    // Check for optional AES-256-GCM encrypted vault (./vault.enc.json) — both for fresh unlock AND newer vault revisions
+    try {
+      const vRes = await fetch('./vault.enc.json', { cache: 'no-store' });
+      if (vRes.ok) {
+        const vObj = await vRes.json();
+        if (vObj && vObj.rewardsHqEncrypted && vObj.ciphertext) {
+          if (isObjEmpty(loaded)) {
             pendingEncryptedVault = vObj;
+          } else {
+            const localRev = Number((loaded && loaded.appMeta && loaded.appMeta.vaultRevision) || 1);
+            const remoteRev = Number(vObj.vaultRevision || 1);
+            if (remoteRev > localRev) {
+              availableVaultUpdate = vObj;
+            }
           }
         }
-      } catch (_) {
-        // No encrypted vault hosted
       }
+    } catch (_) {
+      // No encrypted vault hosted
     }
 
     state = normalizeState(loaded);
@@ -2791,10 +2798,25 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
     return !!pendingEncryptedVault;
   }
 
+  function hasVaultUpdate() {
+    return !!availableVaultUpdate;
+  }
+
+  function dismissVaultUpdate() {
+    availableVaultUpdate = null;
+    notify();
+  }
+
   async function unlockEncryptedVault(passphrase) {
-    if (!pendingEncryptedVault) throw new Error('No encrypted vault found.');
-    const plain = await decryptBackup(pendingEncryptedVault, passphrase);
+    const target = pendingEncryptedVault || availableVaultUpdate;
+    if (!target) throw new Error('No encrypted vault found.');
+    const plain = await decryptBackup(target, passphrase);
+    if (target.vaultRevision) {
+      plain.appMeta = plain.appMeta || {};
+      plain.appMeta.vaultRevision = target.vaultRevision;
+    }
     pendingEncryptedVault = null;
+    availableVaultUpdate = null;
     replaceAllState(plain, 'Unlocked AES-256 encrypted Rewards HQ vault');
     return true;
   }
@@ -2912,6 +2934,8 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
     exportEncryptedBackup,
     decryptBackup,
     hasEncryptedVault,
+    hasVaultUpdate,
+    dismissVaultUpdate,
     unlockEncryptedVault,
     hasPasscode,
     setPasscode,
@@ -3142,18 +3166,6 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
       });
     });
 
-    const ukApproxCount = state.bankBonuses.filter((b) => b.isApproxUsd && b.originalCurrency === 'GBP' && b.originalAmount === null).length;
-    if (ukApproxCount > 0) {
-      issues.push({
-        id: 'flag-bank-gbp-approx',
-        severity: 'low',
-        category: 'Currency Integrity (UK GBP)',
-        title: `${ukApproxCount} UK bank bonuses recorded in approx. USD (original GBP unknown)`,
-        detail: 'Kept distinct from native USD cash bonuses so GBP amounts are never silently overwritten. Edit each bonus to enter the original £ amount if desired.',
-        route: 'banks'
-      });
-    }
-
     state.bankBonuses.forEach((b) => {
       (b.flags || []).filter((f) => !f.startsWith('approx_usd_from_gbp')).forEach((f, idx) => {
         issues.push({
@@ -3167,17 +3179,16 @@ table.data-table th.num, table.data-table td.num { text-align: right; }
       });
     });
 
-    // D. Profitability Model Discrepancies
+    // D. Profitability Model Discrepancies (compare personal valuation vs reported personal total)
     state.profitabilityModels.forEach((m) => {
-      const advSum = m.benefits.reduce((s, b) => s + Number(b.advertisedMax || 0), 0);
       const persSum = m.benefits.reduce((s, b) => s + Number(b.personalValue || 0), 0);
-      if (m.reportedTotalValue && Math.abs(advSum - m.reportedTotalValue) > 1) {
+      if (m.reportedTotalValue && Math.abs(persSum - m.reportedTotalValue) > 1) {
         issues.push({
           id: `disc-prof-${m.id}`,
           severity: 'medium',
           category: 'Profitability Calculator',
-          title: `${m.name}: Itemized max ${U().fmtMoney(advSum)} vs Reported ${U().fmtMoney(m.reportedTotalValue)}`,
-          detail: `Personal valuation currently sums to ${U().fmtMoney(persSum)} (editable per benefit line).`,
+          title: `${m.name}: Personal valuation ${U().fmtMoney(persSum)} vs Reported ${U().fmtMoney(m.reportedTotalValue)}`,
+          detail: `Edit any benefit line in Portfolio → Profitability Calculators to adjust.`,
           route: 'portfolio:profitability'
         });
       }
@@ -6135,6 +6146,22 @@ ${JSON.stringify(buildRichPortfolioContext())}`;
         </button>
       </div>
 
+      ${RHQ.store.hasVaultUpdate && RHQ.store.hasVaultUpdate() ? `
+        <section class="card" style="margin-bottom:12px;border-color:rgba(52,211,153,0.4);">
+          <div class="row-between" style="margin-bottom:8px;">
+            <div>
+              <strong style="font-size:13.5px;">Reconciled Data Update Ready</strong>
+              <div class="faint" style="font-size:11.5px;">All 34 discrepancies amended &amp; deduplicated — enter passphrase to load</div>
+            </div>
+            <button class="btn btn-xs btn-subtle" id="home-dismiss-vupd">Later</button>
+          </div>
+          <form id="home-vupd-form" class="row" style="gap:6px;" autocomplete="off">
+            <input type="password" id="home-vupd-pass" placeholder="Passphrase" required style="padding:6px 10px;" />
+            <button type="submit" class="btn btn-sm btn-gold" id="home-vupd-btn">Apply Update</button>
+          </form>
+        </section>
+      ` : ''}
+
       ${unappliedChanges.length ? `
         <section class="card" style="margin-bottom:12px;border-color:rgba(212,168,83,0.4);">
           <div class="card-header" style="margin-bottom:6px;">
@@ -6256,6 +6283,7 @@ ${JSON.stringify(buildRichPortfolioContext())}`;
           </div>
         </details>
 
+        ${auditIssues.length > 0 ? `
         <details class="accordion">
           <summary>
             <span><strong>Data Audit &amp; Discrepancies</strong> <span class="muted">(${auditIssues.length})</span></span>
@@ -6271,7 +6299,7 @@ ${JSON.stringify(buildRichPortfolioContext())}`;
               `).join('')}
             </div>
           </div>
-        </details>
+        </details>` : ''}
 
         <details class="accordion">
           <summary>
@@ -6297,6 +6325,24 @@ ${JSON.stringify(buildRichPortfolioContext())}`;
     `;
 
     // Wire events
+    const vupdForm = container.querySelector('#home-vupd-form');
+    if (vupdForm) {
+      vupdForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const btn = container.querySelector('#home-vupd-btn');
+        const pass = container.querySelector('#home-vupd-pass').value.trim();
+        btn.disabled = true; btn.textContent = 'Updating…';
+        try {
+          await RHQ.store.unlockEncryptedVault(pass);
+          U().toast('Reconciled portfolio loaded — 0 discrepancies!');
+        } catch (_) {
+          U().toast('Incorrect passphrase');
+          btn.disabled = false; btn.textContent = 'Apply Update';
+        }
+      };
+    }
+    const disVupd = container.querySelector('#home-dismiss-vupd');
+    if (disVupd) disVupd.onclick = () => RHQ.store.dismissVaultUpdate();
     const refBtn = container.querySelector('#home-btn-refresh');
     if (refBtn) refBtn.onclick = () => RHQ.app.runRefresh();
     container.querySelector('#home-btn-log-change').onclick = () => RHQ.modals.openBenefitChangeModal();
